@@ -546,6 +546,7 @@ class MainWindow(QMainWindow):
             self.notice(f"Chưa đặt được cửa sổ vào vùng nội dung. {error}")
             return
 
+        self.docked.focus_pending = request_focus
         self.dock_timer.start()
         if not self.sync_dock(reveal=True) and request_focus:
             self.activateWindow()

@@ -61,6 +61,7 @@ class DockedWindow:
     pane: int
     placement: api.WindowPlacement
     reveal_pending: bool = False
+    focus_pending: bool = False
     frame_insets: tuple[int, int, int, int] = (0, 0, 0, 0)
     outgoing_window: BrowserWindow | None = None
 
@@ -179,10 +180,11 @@ class DockedWindow:
             point = wt.POINT(origin.x + area.right // 2, origin.y + area.bottom // 2)
             covering = api.get_ancestor(api.window_from_point(point), GA_ROOT)
             if covering == self.host:
-                if self.reveal_pending and (switching or active_hwnd == self.host) and api.get_foreground() == active_hwnd:
+                if self.focus_pending and (switching or active_hwnd == self.host) and api.get_foreground() == active_hwnd:
                     api.foreground(hwnd)
                 return False
         self.reveal_pending = False
+        self.focus_pending = False
         self.outgoing_window = None
         return True
 

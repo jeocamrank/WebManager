@@ -171,6 +171,9 @@ class WindowDockingTests(unittest.TestCase):
             ):
                 self.assertFalse(self.dock.sync(reveal=True))
                 self.assertIsNone(position.call_args.args[1])
+                focus.assert_not_called()
+                self.dock.focus_pending = True
+                self.assertFalse(self.dock.sync())
                 focus.assert_called_once_with(10)
                 self.assertTrue(self.dock.reveal_pending)
 
