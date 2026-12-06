@@ -2,6 +2,8 @@ from PySide6.QtCore import QEvent, QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from ..windows.frame import start_native_resize
+
 
 def control_icon(shape):
     pixmap = QPixmap(32, 32)
@@ -206,8 +208,7 @@ class DockResizeGrip(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            edges = self.edges_at(event.position().toPoint())
-            if self.parentWidget().windowHandle().startSystemResize(edges):
+            if start_native_resize(int(self.parentWidget().winId())):
                 event.accept()
                 return
         super().mousePressEvent(event)

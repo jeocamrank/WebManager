@@ -247,3 +247,26 @@ class WindowDockingTests(unittest.TestCase):
             owner.assert_called_with(grip, docking.GW_OWNER)
             flags = docking.SWP_NOMOVE | docking.SWP_NOSIZE | docking.SWP_NOACTIVATE | docking.SWP_NOOWNERZORDER
             position.assert_called_once_with(grip, docking.HWND_TOPMOST, 0, 0, 0, 0, flags)
+
+    def test_grip_starts_the_hosts_native_resize_at_the_cursor_on_a_left_monitor(self):
+        from webmanager.windows import frame
+
+        def cursor_position(output):
+            output._obj.x, output._obj.y = -422, 500
+            return True
+
+        def host_bounds(_hwnd, output):
+            bounds = output._obj
+            bounds.left, bounds.top, bounds.right, bounds.bottom = -1776, 65, -420, 990
+            return True
+
+        with (
+            patch.object(frame, "get_cursor_pos", side_effect=cursor_position),
+            patch.object(frame.api, "get_window_rect", side_effect=host_bounds),
+            patch.object(frame, "get_window_dpi", return_value=120),
+            patch.object(frame, "release_capture") as release,
+            patch.object(frame, "post_message", return_value=True) as post,
+        ):
+            self.assertTrue(frame.start_native_resize(20))
+            release.assert_called_once()
+            post.assert_called_once_with(20, frame.WM_NCLBUTTONDOWN, 11, (-422 & 0xFFFF) | (500 << 16))
