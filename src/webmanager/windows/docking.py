@@ -62,6 +62,7 @@ class DockedWindow:
     placement: api.WindowPlacement
     reveal_pending: bool = False
     frame_insets: tuple[int, int, int, int] = (0, 0, 0, 0)
+    outgoing_window: BrowserWindow | None = None
 
     @classmethod
     def capture(cls, window, host, pane):
@@ -88,9 +89,17 @@ class DockedWindow:
     def sync(self, reveal=False):
         self.reveal_pending |= reveal
         hwnd = self.window.hwnd
-        foreground = api.get_foreground()
+        active_hwnd = api.get_foreground()
+        foreground = active_hwnd
         if foreground and foreground not in (self.host, hwnd):
             foreground = api.get_ancestor(foreground, GA_ROOTOWNER)
+        switching = (
+            self.reveal_pending and self.outgoing_window is not None
+            and foreground == self.outgoing_window.hwnd and same_window(self.outgoing_window)
+        )
+        if switching:
+            # Restoring the outgoing browser can leave it foreground, even while minimized.
+            foreground = self.host
         if foreground not in (self.host, hwnd) or api.is_minimized(self.host):
             return False
         if not same_window(self.window) or not top_level(hwnd) or is_topmost(hwnd):
@@ -170,10 +179,11 @@ class DockedWindow:
             point = wt.POINT(origin.x + area.right // 2, origin.y + area.bottom // 2)
             covering = api.get_ancestor(api.window_from_point(point), GA_ROOT)
             if covering == self.host:
-                if self.reveal_pending and api.get_foreground() == self.host:
+                if self.reveal_pending and (switching or active_hwnd == self.host) and api.get_foreground() == active_hwnd:
                     api.foreground(hwnd)
                 return False
         self.reveal_pending = False
+        self.outgoing_window = None
         return True
 
     def place_resize_grip(self, grip):

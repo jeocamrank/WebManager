@@ -529,14 +529,18 @@ class MainWindow(QMainWindow):
             bring_forward(pane.window)
 
     def dock_pane(self, pane, *, request_focus=False):
+        outgoing = None
         try:
             if self.docked and self.docked is not pane.dock:
                 self.docked.restore(keep_focus=True)
+                outgoing = self.docked.window
                 self.docked = None
                 self.dock_timer.stop()
             if not pane.dock:
                 pane.dock = DockedWindow.capture(pane.window, int(self.winId()), int(pane.winId()))
             self.docked = pane.dock
+            if outgoing:
+                self.docked.outgoing_window = outgoing
         except (OSError, ValueError) as error:
             self.dock_resize_grip.hide()
             self.notice(f"Chưa đặt được cửa sổ vào vùng nội dung. {error}")

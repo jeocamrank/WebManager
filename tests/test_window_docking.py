@@ -174,6 +174,18 @@ class WindowDockingTests(unittest.TestCase):
                 focus.assert_called_once_with(10)
                 self.assertTrue(self.dock.reveal_pending)
 
+            position.reset_mock()
+            self.dock.outgoing_window = docking.BrowserWindow(60, 61, 62, "coccoc", "Previous")
+            with (
+                patch.object(docking.api, "get_foreground", return_value=60),
+                patch.object(docking.api, "window_from_point", return_value=10),
+                patch.object(docking.api, "get_ancestor", side_effect=(60, 10)),
+            ):
+                self.assertTrue(self.dock.sync())
+                position.assert_called_once()
+                self.assertFalse(self.dock.reveal_pending)
+                self.assertIsNone(self.dock.outgoing_window)
+
     def test_switch_restores_bounds_without_activating_maximized_browser(self):
         commands = []
 
