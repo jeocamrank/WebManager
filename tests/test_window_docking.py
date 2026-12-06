@@ -1,5 +1,7 @@
+import subprocess
 import sys
 import unittest
+from textwrap import dedent
 from unittest.mock import patch
 
 if sys.platform == "win32":
@@ -24,6 +26,31 @@ class WindowDockingTests(unittest.TestCase):
             self.dock.sync(reveal=True)
             position.assert_not_called()
             show.assert_not_called()
+
+    def test_maximizing_and_restoring_webmanager_reveal_the_docked_browser(self):
+        # The bridge tests already initialize a non-GUI QCoreApplication.
+        script = dedent("""
+            from unittest.mock import Mock
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QApplication
+            from webmanager.ui.main_window import MainWindow
+
+            app = QApplication([])
+            window = MainWindow(Mock(), connect_browsers=False, dock_windows=True)
+            dock = Mock(reveal_pending=False, focus_pending=False)
+            window.docked = dock
+            try:
+                for state in (Qt.WindowState.WindowMaximized, Qt.WindowState.WindowNoState):
+                    dock.reveal_pending = dock.focus_pending = False
+                    window.setWindowState(state)
+                    app.processEvents()
+                    assert dock.reveal_pending and dock.focus_pending, state
+            finally:
+                window.docked = None
+                window.close()
+        """)
+        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_sync_retries_pending_reveal_after_focus_and_restore_delays(self):
         def get_client_rect(_hwnd, output):

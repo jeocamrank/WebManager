@@ -262,10 +262,18 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.Type.WindowStateChange:
             self.empty_view.set_animation_enabled(not self.isMinimized())
             if self.docked:
+                self.dock_resize_grip.hide()
                 if self.isMinimized():
-                    self.dock_resize_grip.hide()
                     self.docked.minimize()
                 else:
+                    changed = event.oldState() ^ self.windowState()
+                    states = (
+                        Qt.WindowState.WindowMinimized | Qt.WindowState.WindowMaximized | Qt.WindowState.WindowFullScreen
+                    )
+                    if changed & states:
+                        # Windows can raise the host over a browser that is already aligned.
+                        self.docked.reveal_pending = True
+                        self.docked.focus_pending = True
                     self.schedule_dock_sync()
         elif event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             if self.docked:
