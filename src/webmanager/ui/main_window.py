@@ -51,7 +51,7 @@ def workspace_prompt(title, hint, button_text, action):
 
 
 class BrowserPane(QWidget):
-    def __init__(self, window):
+    def __init__(self, window, dock_window=None):
         super().__init__()
         self.window = window
         self.attachment = None
@@ -62,11 +62,19 @@ class BrowserPane(QWidget):
         self.container.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self.container.setAttribute(Qt.WidgetAttribute.WA_DontCreateNativeAncestors)
         layout.addWidget(self.container, 1)
+        if dock_window:
+            hint = "Bấm để đưa cửa sổ về vùng nội dung."
+            button = "Hiển thị trong WebManager"
+            action = lambda: dock_window(self)
+        else:
+            hint = "Chọn cửa sổ gốc để tiếp tục xem trang."
+            button = "Đưa cửa sổ lên trước"
+            action = lambda: bring_forward(self.window)
         self.external = workspace_prompt(
             f"Đang mở trong {BROWSER_NAMES[window.browser]}",
-            "Chọn cửa sổ gốc để tiếp tục xem trang.",
-            "Đưa cửa sổ lên trước",
-            lambda: bring_forward(self.window),
+            hint,
+            button,
+            action,
         )
         layout.addWidget(self.external, 1)
         self.external.hide()
@@ -259,6 +267,8 @@ class MainWindow(QMainWindow):
             else:
                 self.schedule_dock_sync()
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            if self.docked:
+                self.docked.reveal_pending = True
             self.schedule_dock_sync()
 
     def moveEvent(self, event):
@@ -317,7 +327,7 @@ class MainWindow(QMainWindow):
             return pane
         if not same_window(window):
             raise ValueError("Cửa sổ nguồn đã đóng. Hãy làm mới danh sách.")
-        pane = BrowserPane(window)
+        pane = BrowserPane(window, self.dock_pane if self.dock_windows else None)
         self.panes[window.hwnd] = pane
         self.stack.addWidget(pane)
         self.stack.setCurrentWidget(pane)

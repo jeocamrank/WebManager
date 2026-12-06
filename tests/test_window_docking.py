@@ -24,6 +24,38 @@ class WindowDockingTests(unittest.TestCase):
             position.assert_not_called()
             show.assert_not_called()
 
+    def test_sync_retries_pending_reveal_after_focus_and_restore_delays(self):
+        def get_client_rect(_hwnd, output):
+            output._obj.right, output._obj.bottom = 600, 400
+            return True
+
+        with (
+            patch.object(docking, "same_window", return_value=True),
+            patch.object(docking, "top_level", return_value=True),
+            patch.object(docking, "is_topmost", return_value=False),
+            patch.object(docking, "is_fullscreen", return_value=False),
+            patch.object(docking.api, "get_foreground", side_effect=(40, 20, 20)),
+            patch.object(docking.api, "is_visible", return_value=True),
+            patch.object(docking.api, "is_minimized", return_value=False),
+            patch.object(docking.api, "is_maximized", side_effect=(True, True, True, False)),
+            patch.object(docking.api, "get_window_rect", return_value=True),
+            patch.object(docking.api, "client_to_screen", return_value=True),
+            patch.object(docking.api, "get_client_rect", side_effect=get_client_rect),
+            patch.object(docking.api, "get_window", return_value=10),
+            patch.object(docking.api, "get_dwm_window_attribute", return_value=-1),
+            patch.object(docking.api, "set_position", return_value=True) as position,
+            patch.object(docking.api, "show") as show,
+        ):
+            self.assertFalse(self.dock.sync(reveal=True))
+            show.assert_not_called()
+            self.assertFalse(self.dock.sync())
+            show.assert_called_once_with(10, docking.SW_SHOWNOACTIVATE)
+            position.assert_not_called()
+            self.assertTrue(self.dock.sync())
+            self.assertEqual(show.call_count, 2)
+            position.assert_called_once()
+            self.assertFalse(self.dock.reveal_pending)
+
     def test_sync_does_not_resize_fullscreen_browser_on_the_left_monitor(self):
         def get_window_rect(_hwnd, output):
             output._obj.left, output._obj.bottom = -1920, 1080
@@ -40,14 +72,16 @@ class WindowDockingTests(unittest.TestCase):
             patch.object(docking.api, "get_style", return_value=0),
             patch.object(docking.api, "is_visible", return_value=True),
             patch.object(docking.api, "is_minimized", return_value=False),
-            patch.object(docking.api, "is_maximized", return_value=False),
+            patch.object(docking.api, "is_maximized", return_value=True),
             patch.object(docking.api, "get_window_rect", side_effect=get_window_rect),
             patch.object(docking.api, "monitor_from_window", return_value=40),
             patch.object(docking.api, "get_monitor_info", side_effect=get_monitor_info),
             patch.object(docking.api, "set_position") as position,
+            patch.object(docking.api, "show") as show,
         ):
-            self.dock.sync()
+            self.dock.sync(reveal=True)
             position.assert_not_called()
+            show.assert_not_called()
 
     def test_sync_fills_the_pane_with_the_visible_browser_frame(self):
         browser_rect = [100, 150, 800, 690]
