@@ -1,7 +1,7 @@
 from math import pi, sin
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -11,6 +11,8 @@ from ..windows.api import client_animations_enabled
 SPRITE_COLUMNS = 12
 SPRITE_ROWS = 6
 LOOP_FRAMES = SPRITE_COLUMNS * SPRITE_ROWS
+SCENE_SIZE = QSize(400, 250)
+SPRITE_RECT = QRect(41, 20, 176, 192)
 
 
 class IdleScene(QWidget):
@@ -19,11 +21,8 @@ class IdleScene(QWidget):
         assets = Path(__file__).with_name("assets")
         self.backdrop = QPixmap(str(assets / "sunset-balcony.png"))
         self.listener = QPixmap(str(assets / "headphone-dog-sprites.png"))
-        self.sprite_rect = QRect(
-            41, 20, self.listener.width() // SPRITE_COLUMNS, self.listener.height() // SPRITE_ROWS
-        )
-        if not self.backdrop.isNull():
-            self.backdrop = self.backdrop.scaledToWidth(400)
+        self.cell_width = self.listener.width() // SPRITE_COLUMNS
+        self.cell_height = self.listener.height() // SPRITE_ROWS
         self.frame = 0
         self.timer = QTimer(self, interval=40, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.advance)
@@ -53,13 +52,14 @@ class IdleScene(QWidget):
         if self.backdrop.isNull():
             super().paintEvent(event)
             return
-        size = self.backdrop.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+        size = SCENE_SIZE.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
         origin = QPoint((self.width() - size.width()) // 2, (self.height() - size.height()) // 2)
         with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawPixmap(QRect(origin, size), self.backdrop)
             painter.save()
             painter.translate(origin)
-            painter.scale(size.width() / self.backdrop.width(), size.height() / self.backdrop.height())
+            painter.scale(size.width() / SCENE_SIZE.width(), size.height() / SCENE_SIZE.height())
             self.paint_listener(painter)
             painter.restore()
             shade = QLinearGradient(0, 0, self.width(), 0)
@@ -75,10 +75,10 @@ class IdleScene(QWidget):
         painter.fillRect(83, 166, 88, 4, QColor(31, 29, 44, 65))
         column = self.frame % SPRITE_COLUMNS
         row = self.frame // SPRITE_COLUMNS
-        width = self.sprite_rect.width()
-        height = self.sprite_rect.height()
+        width = self.cell_width
+        height = self.cell_height
         source = QRect(column * width, row * height, width, height)
-        painter.drawPixmap(self.sprite_rect, self.listener, source)
+        painter.drawPixmap(SPRITE_RECT, self.listener, source)
         if self.timer.isActive():
             progress = self.frame / LOOP_FRAMES
             x = 184 + round(progress * 13)
