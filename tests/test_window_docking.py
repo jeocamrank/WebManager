@@ -36,7 +36,8 @@ class WindowDockingTests(unittest.TestCase):
             patch.object(docking, "is_topmost", return_value=False),
             patch.object(docking, "is_fullscreen", return_value=False),
             patch.object(docking.api, "get_foreground", side_effect=(40, 50, 20)),
-            patch.object(docking.api, "get_ancestor", side_effect=(40, 20)) as ancestor,
+            patch.object(docking.api, "get_ancestor", side_effect=(40, 20, 10)) as ancestor,
+            patch.object(docking.api, "window_from_point", return_value=10),
             patch.object(docking.api, "is_visible", return_value=True),
             patch.object(docking.api, "is_minimized", return_value=False),
             patch.object(docking.api, "is_maximized", side_effect=(True, True, True, False)),
@@ -55,7 +56,7 @@ class WindowDockingTests(unittest.TestCase):
             position.assert_not_called()
             self.assertTrue(self.dock.sync())
             self.assertEqual(show.call_count, 2)
-            ancestor.assert_called_with(50, docking.GA_ROOTOWNER)
+            ancestor.assert_any_call(50, docking.GA_ROOTOWNER)
             position.assert_called_once()
             self.assertFalse(self.dock.reveal_pending)
 
@@ -139,9 +140,9 @@ class WindowDockingTests(unittest.TestCase):
             patch.object(docking, "top_level", return_value=True),
             patch.object(docking, "is_topmost", return_value=False),
             patch.object(docking.api, "get_foreground", return_value=10),
-            patch.object(docking.api, "get_window", return_value=20),
+            patch.object(docking.api, "get_window", return_value=20) as neighbor,
             patch.object(docking.api, "get_style", return_value=docking.WS_THICKFRAME),
-            patch.object(docking.api, "is_visible", return_value=True),
+            patch.object(docking.api, "is_visible", return_value=True) as visible,
             patch.object(docking.api, "is_minimized", return_value=False),
             patch.object(docking.api, "is_maximized", return_value=False),
             patch.object(docking.api, "get_window_rect", side_effect=get_window_rect),
@@ -158,6 +159,20 @@ class WindowDockingTests(unittest.TestCase):
             self.assertTrue(self.dock.sync())
             move_only = docking.SWP_NOACTIVATE | docking.SWP_NOZORDER | docking.SWP_NOSIZE
             position.assert_called_once_with(10, None, 292, 250, 616, 458, move_only)
+
+            position.reset_mock()
+            neighbor.side_effect = lambda hwnd, _direction: {20: 40, 40: None}[hwnd]
+            visible.side_effect = lambda hwnd: hwnd != 40
+            with (
+                patch.object(docking.api, "get_foreground", return_value=20),
+                patch.object(docking.api, "window_from_point", return_value=30),
+                patch.object(docking.api, "get_ancestor", return_value=20),
+                patch.object(docking.api, "foreground") as focus,
+            ):
+                self.assertFalse(self.dock.sync(reveal=True))
+                self.assertIsNone(position.call_args.args[1])
+                focus.assert_called_once_with(10)
+                self.assertTrue(self.dock.reveal_pending)
 
     def test_switch_restores_bounds_without_activating_maximized_browser(self):
         commands = []

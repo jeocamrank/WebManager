@@ -10,6 +10,7 @@ from .discovery import BrowserWindow, same_window, top_level
 
 GW_HWNDNEXT = 2
 GW_HWNDPREV = 3
+GA_ROOT = 2
 GA_ROOTOWNER = 3
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
@@ -32,6 +33,13 @@ SW_SHOWMINNOACTIVE = 7
 
 def is_topmost(hwnd):
     return bool(hwnd and api.get_style(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+
+
+def visible_neighbor(hwnd, direction):
+    neighbor = api.get_window(hwnd, direction)
+    while neighbor and not api.is_visible(neighbor):
+        neighbor = api.get_window(neighbor, direction)
+    return neighbor
 
 
 def is_fullscreen(hwnd, bounds):
@@ -118,7 +126,8 @@ class DockedWindow:
         flags = SWP_NOACTIVATE | SWP_NOZORDER
         predecessor = None
         if foreground == self.host:
-            predecessor = api.get_window(self.host, GW_HWNDPREV)
+            # A hidden IME window can sit immediately above the host in Win32's Z order.
+            predecessor = visible_neighbor(self.host, GW_HWNDPREV)
             if predecessor != hwnd:
                 flags &= ~SWP_NOZORDER
                 if is_topmost(predecessor):
@@ -155,15 +164,22 @@ class DockedWindow:
             if (left, top) == (current.left, current.top):
                 flags |= SWP_NOMOVE
             api.checked(api.set_position(hwnd, predecessor, left, top, width, height, flags))
-        if foreground == hwnd and api.get_window(hwnd, GW_HWNDNEXT) != self.host:
+        if foreground == hwnd and visible_neighbor(hwnd, GW_HWNDNEXT) != self.host:
             api.checked(api.set_position(self.host, hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+        if foreground == self.host:
+            point = wt.POINT(origin.x + area.right // 2, origin.y + area.bottom // 2)
+            covering = api.get_ancestor(api.window_from_point(point), GA_ROOT)
+            if covering == self.host:
+                if self.reveal_pending and api.get_foreground() == self.host:
+                    api.foreground(hwnd)
+                return False
         self.reveal_pending = False
         return True
 
     def place_resize_grip(self, grip):
         hwnd = self.window.hwnd
-        if api.get_window(grip, GW_HWNDNEXT) != hwnd:
-            previous = api.get_window(hwnd, GW_HWNDPREV)
+        if visible_neighbor(grip, GW_HWNDNEXT) != hwnd:
+            previous = visible_neighbor(hwnd, GW_HWNDPREV)
             predecessor = None if is_topmost(previous) else previous
             flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
             api.checked(api.set_position(grip, predecessor, 0, 0, 0, 0, flags))
