@@ -1,6 +1,14 @@
 # Cảnh chờ WebManager
 
-Cảnh hiện tại dùng hai ảnh pixel chuyển thể từ ảnh tham chiếu của người dùng. Nền ban công hoàng hôn và chú chó đeo tai nghe được tạo riêng bằng ImageGen để Qt có thể giữ nền cố định, cho chú chó đung đưa và vẽ nốt nhạc theo vòng lặp. Hai lớp nằm trong `src/webmanager/ui/assets/`.
+Cảnh ban công dùng ảnh nền và bảng sprite trong `src/webmanager/ui/assets/`. Chú chó khép mắt, gật đầu hai nhịp trong mỗi vòng, vai theo sau nhẹ và bàn chân nhịp trễ hơn. Phần hông và máy cassette giữ nguyên vị trí trên bậu đá. Qt phát 72 khung ở 25 khung/giây.
+
+## Xuất lại bảng sprite
+
+`listener-neutral.png` là tư thế gốc tạo bằng ImageGen. Yêu cầu tạo ảnh là giữ bố cục và nét pixel của chú chó cũ, khép mắt, thả lỏng vai, mỉm cười nhẹ và giữ hai bàn chân tách nhau trên nền trong suốt. Script tạo 12 cột × 6 hàng, mỗi ô 176 × 192 pixel. Chạy từ gốc repo với Python có Pillow và NumPy để xuất lại bảng sprite.
+
+```powershell
+python art/idle/bake_listener.py
+```
 
 ## Cảnh hồ thử nghiệm bằng PixelCore
 

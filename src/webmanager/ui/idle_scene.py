@@ -1,4 +1,4 @@
-from math import cos, sin, tau
+from math import pi, sin
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer
@@ -8,22 +8,28 @@ from PySide6.QtWidgets import QWidget
 from ..windows.api import client_animations_enabled
 
 
+SPRITE_COLUMNS = 12
+SPRITE_ROWS = 6
+LOOP_FRAMES = SPRITE_COLUMNS * SPRITE_ROWS
+
+
 class IdleScene(QWidget):
     def __init__(self):
         super().__init__()
         assets = Path(__file__).with_name("assets")
         self.backdrop = QPixmap(str(assets / "sunset-balcony.png"))
-        self.listener = QPixmap(str(assets / "headphone-dog.png"))
+        self.listener = QPixmap(str(assets / "headphone-dog-sprites.png"))
+        self.sprite_rect = QRect(
+            41, 20, self.listener.width() // SPRITE_COLUMNS, self.listener.height() // SPRITE_ROWS
+        )
         if not self.backdrop.isNull():
             self.backdrop = self.backdrop.scaledToWidth(400)
-        if not self.listener.isNull():
-            self.listener = self.listener.scaledToHeight(180)
         self.frame = 0
-        self.timer = QTimer(self, interval=80)
+        self.timer = QTimer(self, interval=40, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.advance)
 
     def advance(self):
-        self.frame = (self.frame + 1) % 32
+        self.frame = (self.frame + 1) % LOOP_FRAMES
         self.update()
 
     def showEvent(self, event):
@@ -66,20 +72,18 @@ class IdleScene(QWidget):
     def paint_listener(self, painter):
         if self.listener.isNull():
             return
-        phase = self.frame * tau / 32
-        bob = round(1.5 * (1 - cos(phase * 4)))
         painter.fillRect(83, 166, 88, 4, QColor(31, 29, 44, 65))
-        painter.save()
-        painter.translate(127, 170 - bob)
-        painter.rotate(4 * sin(phase))
-        painter.drawPixmap(QPoint(-80, -144), self.listener)
-        painter.restore()
+        column = self.frame % SPRITE_COLUMNS
+        row = self.frame // SPRITE_COLUMNS
+        width = self.sprite_rect.width()
+        height = self.sprite_rect.height()
+        source = QRect(column * width, row * height, width, height)
+        painter.drawPixmap(self.sprite_rect, self.listener, source)
         if self.timer.isActive():
-            for offset, start_x in ((0, 190), (16, 202)):
-                progress = ((self.frame + offset) % 32) / 32
-                x = start_x + round(progress * 7)
-                y = 100 - round(progress * 20)
-                color = QColor(240, 215, 168, round(181 * sin(progress * tau / 2)))
-                painter.fillRect(x, y + 6, 4, 3, color)
-                painter.fillRect(x + 3, y, 2, 7, color)
-                painter.fillRect(x + 4, y, 4, 2, color)
+            progress = self.frame / LOOP_FRAMES
+            x = 184 + round(progress * 13)
+            y = 101 - round(progress * 22)
+            color = QColor(240, 215, 168, round(156 * sin(progress * pi)))
+            painter.fillRect(x, y + 6, 4, 3, color)
+            painter.fillRect(x + 3, y, 2, 7, color)
+            painter.fillRect(x + 4, y, 4, 2, color)
