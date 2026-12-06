@@ -95,9 +95,11 @@ class DockedWindow:
         current_bounds = (current.left, current.top, current.right, current.bottom)
         if is_fullscreen(hwnd, current_bounds):
             return False
-        if api.is_minimized(hwnd) or api.is_maximized(hwnd):
-            if not self.reveal_pending:
-                return False
+        minimized = api.is_minimized(hwnd)
+        if minimized and not self.reveal_pending:
+            return False
+        if minimized or api.is_maximized(hwnd):
+            # Chromium can re-maximize after the initial dock, including when restoring on another monitor.
             api.show(hwnd, SW_SHOWNOACTIVATE)
             if api.is_minimized(hwnd) or api.is_maximized(hwnd):
                 return False

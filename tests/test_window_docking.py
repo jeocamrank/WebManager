@@ -86,6 +86,32 @@ class WindowDockingTests(unittest.TestCase):
             position.assert_not_called()
             show.assert_not_called()
 
+    def test_sync_restores_a_docked_browser_that_remaximizes_without_a_new_selection(self):
+        def get_client_rect(_hwnd, output):
+            output._obj.right, output._obj.bottom = 600, 400
+            return True
+
+        with (
+            patch.object(docking, "same_window", return_value=True),
+            patch.object(docking, "top_level", return_value=True),
+            patch.object(docking, "is_topmost", return_value=False),
+            patch.object(docking, "is_fullscreen", return_value=False),
+            patch.object(docking.api, "get_foreground", return_value=10),
+            patch.object(docking.api, "is_visible", return_value=True),
+            patch.object(docking.api, "is_minimized", return_value=False),
+            patch.object(docking.api, "is_maximized", side_effect=(True, False)),
+            patch.object(docking.api, "get_window_rect", return_value=True),
+            patch.object(docking.api, "get_window", return_value=20),
+            patch.object(docking.api, "client_to_screen", return_value=True),
+            patch.object(docking.api, "get_client_rect", side_effect=get_client_rect),
+            patch.object(docking.api, "get_dwm_window_attribute", return_value=-1),
+            patch.object(docking.api, "set_position", return_value=True) as position,
+            patch.object(docking.api, "show") as show,
+        ):
+            self.assertTrue(self.dock.sync())
+            show.assert_called_once_with(10, docking.SW_SHOWNOACTIVATE)
+            position.assert_called_once()
+
     def test_sync_fills_the_pane_with_the_visible_browser_frame(self):
         browser_rect = [100, 150, 800, 690]
 
