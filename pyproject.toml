@@ -19,4 +19,4 @@ webmanager = "webmanager.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"webmanager.ui" = ["assets/pixel-lake.png"]
+"webmanager.ui" = ["assets/*.png"]

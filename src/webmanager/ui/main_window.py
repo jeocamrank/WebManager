@@ -5,7 +5,7 @@ from html import escape
 from PySide6.QtCore import QEvent, QFileInfo, QModelIndex, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QDockWidget, QFileIconProvider, QInputDialog, QLabel, QListWidgetItem, QMainWindow,
+    QDockWidget, QFileIconProvider, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMainWindow,
     QMenu, QPushButton, QSizePolicy, QStackedWidget, QTabBar, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -27,7 +27,7 @@ LOG = logging.getLogger(__name__)
 
 
 def workspace_prompt(title, hint, button_text, action, *, surface=None):
-    prompt = QWidget() if surface is None else surface
+    prompt = QWidget()
     card = QVBoxLayout(prompt)
     card.setContentsMargins(24, 20, 24, 20)
     card.setSpacing(8)
@@ -48,6 +48,12 @@ def workspace_prompt(title, hint, button_text, action, *, surface=None):
     button.clicked.connect(action)
     card.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
     card.addStretch()
+    if surface is not None:
+        overlay = QHBoxLayout(surface)
+        overlay.setContentsMargins(0, 0, 0, 0)
+        overlay.addStretch(6)
+        overlay.addWidget(prompt, 5)
+        return surface
     return prompt
 
 
