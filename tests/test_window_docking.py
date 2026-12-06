@@ -17,6 +17,7 @@ class WindowDockingTests(unittest.TestCase):
     def test_sync_keeps_unrelated_foreground_window_in_front(self):
         with (
             patch.object(docking.api, "get_foreground", return_value=40),
+            patch.object(docking.api, "get_ancestor", return_value=40),
             patch.object(docking.api, "set_position") as position,
             patch.object(docking.api, "show") as show,
         ):
@@ -34,7 +35,8 @@ class WindowDockingTests(unittest.TestCase):
             patch.object(docking, "top_level", return_value=True),
             patch.object(docking, "is_topmost", return_value=False),
             patch.object(docking, "is_fullscreen", return_value=False),
-            patch.object(docking.api, "get_foreground", side_effect=(40, 20, 20)),
+            patch.object(docking.api, "get_foreground", side_effect=(40, 50, 20)),
+            patch.object(docking.api, "get_ancestor", side_effect=(40, 20)) as ancestor,
             patch.object(docking.api, "is_visible", return_value=True),
             patch.object(docking.api, "is_minimized", return_value=False),
             patch.object(docking.api, "is_maximized", side_effect=(True, True, True, False)),
@@ -53,6 +55,7 @@ class WindowDockingTests(unittest.TestCase):
             position.assert_not_called()
             self.assertTrue(self.dock.sync())
             self.assertEqual(show.call_count, 2)
+            ancestor.assert_called_with(50, docking.GA_ROOTOWNER)
             position.assert_called_once()
             self.assertFalse(self.dock.reveal_pending)
 

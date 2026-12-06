@@ -9,7 +9,7 @@ WebManager là ứng dụng desktop Python cho Windows, gom các tab đang dùng
 ## 1. Trải nghiệm mong muốn
 
 ```text
-WebManager                                          [Thêm tab đang mở] [+]
+WebManager                                                             [+]
 [♫ YouTube · Cốc Cốc] [Messenger · Chrome] [Gmail · Việc] [Gmail · Cá nhân]
 ┌───────────────────────────────────────────────────────────────────────┐
 │ Nội dung tương tác của tab đang chọn                                  │
@@ -17,7 +17,7 @@ WebManager                                          [Thêm tab đang mở] [+]
 ```
 
 - Mỗi mục trên thanh chung hiển thị tiêu đề trang, biểu tượng trình duyệt và tên hồ sơ khi cần phân biệt. Bấm vào mục nào thì hiển thị tab thật của mục đó. Biểu tượng loa cho biết tab đang phát âm thanh khi extension cung cấp được trạng thái.
-- **Thêm tab đang mở** mở danh sách tab theo trình duyệt và hồ sơ đã kết nối. Bạn có thể kéo một mục từ danh sách đó lên thanh chung hoặc bấm **Thêm tab này** trong extension. Cả hai thao tác đều sử dụng tab hiện có. Nếu cửa sổ nguồn có nhiều tab, WebManager có thể ghép cả cửa sổ và cho chọn từng tab qua thanh chung. Việc tách riêng một tab ra cửa sổ riêng chỉ thực hiện khi bạn chọn rõ thao tác đó.
+- Bấm **Thêm tab này** trong extension để thêm tab hiện có từ hồ sơ đã kết nối. Trong WebManager, dùng **+ → Thêm cửa sổ…** để thêm cả cửa sổ. Nếu cửa sổ nguồn có nhiều tab, WebManager có thể ghép cả cửa sổ và cho chọn từng tab qua thanh chung. Việc tách riêng một tab ra cửa sổ riêng chỉ thực hiện khi bạn chọn rõ thao tác đó.
 - Kéo các mục trên thanh chung để đổi thứ tự. Thứ tự này là bố cục của WebManager, độc lập với thứ tự trong Chrome và Cốc Cốc. Kéo một **liên kết** vào app là thao tác mở trang mới trong trình duyệt và hồ sơ bạn chọn.
 - Kéo trực tiếp từ thanh tab gốc của Chrome hoặc Cốc Cốc sang WebManager là một mốc thử riêng. Chrome có sự kiện cho biết tab đã đổi cửa sổ và có thể từ chối thao tác chỉnh tab trong lúc đang kéo. Chỉ công bố hỗ trợ cách kéo này sau khi nhận diện đúng tab được thả và giữ được phiên đang chạy. [Tài liệu Tabs API của Chrome](https://developer.chrome.com/docs/extensions/reference/api/tabs)
 - Menu của mục có **Bỏ khỏi thanh chung** và **Đưa cửa sổ ra ngoài**. Thao tác đầu bỏ một mục khỏi app, còn thao tác sau trả cả cửa sổ về desktop. Khi bỏ mục cuối cùng của một cửa sổ hoặc thoát WebManager bình thường, app trả cửa sổ đó về desktop để bạn tiếp tục dùng.

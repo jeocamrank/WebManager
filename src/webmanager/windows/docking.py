@@ -10,6 +10,7 @@ from .discovery import BrowserWindow, same_window, top_level
 
 GW_HWNDNEXT = 2
 GW_HWNDPREV = 3
+GA_ROOTOWNER = 3
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
 WS_EX_TOPMOST = 0x0008
@@ -80,6 +81,8 @@ class DockedWindow:
         self.reveal_pending |= reveal
         hwnd = self.window.hwnd
         foreground = api.get_foreground()
+        if foreground and foreground not in (self.host, hwnd):
+            foreground = api.get_ancestor(foreground, GA_ROOTOWNER)
         if foreground not in (self.host, hwnd) or api.is_minimized(self.host):
             return False
         if not same_window(self.window) or not top_level(hwnd) or is_topmost(hwnd):

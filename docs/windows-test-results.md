@@ -47,7 +47,7 @@ Trước khi chạy phần này, đăng ký native host và tải extension tron
 
 1. Mở hai hồ sơ Chrome. Tạo một tab dễ nhận ra trong mỗi hồ sơ, có thể dùng hai tab Gmail nếu đã đăng nhập.
 2. Trong từng hồ sơ, mở extension WebManager và bấm **Thêm tab này**. Nếu app hỏi cửa sổ nguồn, chọn cửa sổ của hồ sơ tương ứng. Dùng **Đổi nhãn…** trên thanh chung để đặt tên **Công việc** và **Cá nhân**.
-3. Bấm từng mục trên thanh và xác nhận đúng tab, đúng hồ sơ. Chọn **+ → Thêm tab đang mở…** rồi kéo một tab khác từ danh sách đó lên thanh chung. Thả lại cùng mục để kiểm tra app vẫn giữ một mục duy nhất.
+3. Bấm từng mục trên thanh và xác nhận đúng tab, đúng hồ sơ. Bấm lại **Thêm tab này** trong extension để kiểm tra app vẫn giữ một mục duy nhất.
 4. Chọn **+ → Mở tab mới…**, chọn hồ sơ **Công việc** và xác nhận tab trống mở ở hồ sơ đó. Xếp trình duyệt cạnh WebManager, kéo một liên kết HTTP hoặc HTTPS lên thanh chung và chọn **Cá nhân**. Liên kết mở trong hồ sơ đã chọn.
 
 ## Lặp lại các phép thử chính
