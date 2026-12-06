@@ -277,8 +277,8 @@ class MainWindow(QMainWindow):
                         self.docked.reveal_pending = True
                         self.docked.focus_pending = True
                     self.schedule_dock_sync()
-        elif event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
-            if self.docked:
+        elif event.type() == QEvent.Type.ActivationChange:
+            if self.docked and self.isActiveWindow():
                 self.docked.reveal_pending = True
             self.schedule_dock_sync()
 

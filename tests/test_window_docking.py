@@ -234,3 +234,16 @@ class WindowDockingTests(unittest.TestCase):
             self.dock.restore()
             self.assertEqual(restore_placement.call_args.args[0], 10)
             self.assertEqual(restore_placement.call_args.args[1]._obj.showCmd, docking.SW_SHOWMAXIMIZED)
+
+    def test_resize_grip_is_raised_once_without_raising_the_browser_or_host(self):
+        grip = 40
+        with (
+            patch.object(docking.api, "get_window", return_value=self.dock.host) as owner,
+            patch.object(docking, "is_topmost", side_effect=(False, True)),
+            patch.object(docking.api, "set_position", return_value=True) as position,
+        ):
+            self.dock.place_resize_grip(grip)
+            self.dock.place_resize_grip(grip)
+            owner.assert_called_with(grip, docking.GW_OWNER)
+            flags = docking.SWP_NOMOVE | docking.SWP_NOSIZE | docking.SWP_NOACTIVATE | docking.SWP_NOOWNERZORDER
+            position.assert_called_once_with(grip, docking.HWND_TOPMOST, 0, 0, 0, 0, flags)

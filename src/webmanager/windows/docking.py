@@ -10,6 +10,7 @@ from .discovery import BrowserWindow, same_window, top_level
 
 GW_HWNDNEXT = 2
 GW_HWNDPREV = 3
+GW_OWNER = 4
 GA_ROOT = 2
 GA_ROOTOWNER = 3
 GWL_STYLE = -16
@@ -24,6 +25,7 @@ SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_NOOWNERZORDER = 0x0200
+HWND_TOPMOST = ct.c_void_p(-1)
 SW_SHOWNORMAL = 1
 SW_SHOWMINIMIZED = 2
 SW_SHOWMAXIMIZED = 3
@@ -190,12 +192,10 @@ class DockedWindow:
         return True
 
     def place_resize_grip(self, grip):
-        hwnd = self.window.hwnd
-        if visible_neighbor(grip, GW_HWNDNEXT) != hwnd:
-            previous = visible_neighbor(hwnd, GW_HWNDPREV)
-            predecessor = None if is_topmost(previous) else previous
+        if api.get_window(grip, GW_OWNER) == self.host and not is_topmost(grip):
+            # Only the masked resize strips sit above the independent browser.
             flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-            api.checked(api.set_position(grip, predecessor, 0, 0, 0, 0, flags))
+            api.checked(api.set_position(grip, HWND_TOPMOST, 0, 0, 0, 0, flags))
 
     def park(self):
         hwnd = self.window.hwnd
