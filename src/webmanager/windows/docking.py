@@ -51,7 +51,7 @@ class DockedWindow:
     host: int
     pane: int
     placement: api.WindowPlacement
-    minimized_with_host: bool = False
+    reveal_pending: bool = False
     frame_insets: tuple[int, int, int, int] = (0, 0, 0, 0)
 
     @classmethod
@@ -74,20 +74,17 @@ class DockedWindow:
         hwnd = self.window.hwnd
         if same_window(self.window) and top_level(hwnd) and not api.is_minimized(hwnd):
             api.show(hwnd, SW_SHOWMINNOACTIVE)
-            self.minimized_with_host = True
+            self.reveal_pending = True
 
     def sync(self, reveal=False):
+        self.reveal_pending |= reveal
         hwnd = self.window.hwnd
         foreground = api.get_foreground()
         if foreground not in (self.host, hwnd) or api.is_minimized(self.host):
             return False
         if not same_window(self.window) or not top_level(hwnd) or is_topmost(hwnd):
             return False
-        if reveal or self.minimized_with_host:
-            if api.is_minimized(hwnd) or api.is_maximized(hwnd):
-                api.show(hwnd, SW_SHOWNOACTIVATE)
-            self.minimized_with_host = False
-        if not api.is_visible(hwnd) or api.is_minimized(hwnd) or api.is_maximized(hwnd):
+        if not api.is_visible(hwnd):
             return False
 
         current = wt.RECT()
@@ -95,6 +92,16 @@ class DockedWindow:
         current_bounds = (current.left, current.top, current.right, current.bottom)
         if is_fullscreen(hwnd, current_bounds):
             return False
+        if api.is_minimized(hwnd) or api.is_maximized(hwnd):
+            if not self.reveal_pending:
+                return False
+            api.show(hwnd, SW_SHOWNOACTIVATE)
+            if api.is_minimized(hwnd) or api.is_maximized(hwnd):
+                return False
+            api.checked(api.get_window_rect(hwnd, ct.byref(current)))
+            current_bounds = (current.left, current.top, current.right, current.bottom)
+            if is_fullscreen(hwnd, current_bounds):
+                return False
 
         origin = wt.POINT()
         area = wt.RECT()
@@ -145,6 +152,7 @@ class DockedWindow:
             api.checked(api.set_position(hwnd, predecessor, left, top, width, height, flags))
         if foreground == hwnd and api.get_window(hwnd, GW_HWNDNEXT) != self.host:
             api.checked(api.set_position(self.host, hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+        self.reveal_pending = False
         return True
 
     def place_resize_grip(self, grip):
