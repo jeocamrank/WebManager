@@ -2,7 +2,7 @@ from math import cos, sin, tau
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from ..windows.api import client_animations_enabled
@@ -11,14 +11,19 @@ from ..windows.api import client_animations_enabled
 class IdleScene(QWidget):
     def __init__(self):
         super().__init__()
-        path = Path(__file__).with_name("assets") / "pixel-lake.png"
-        self.backdrop = QPixmap(str(path))
+        assets = Path(__file__).with_name("assets")
+        self.backdrop = QPixmap(str(assets / "sunset-balcony.png"))
+        self.listener = QPixmap(str(assets / "headphone-dog.png"))
+        if not self.backdrop.isNull():
+            self.backdrop = self.backdrop.scaledToWidth(400)
+        if not self.listener.isNull():
+            self.listener = self.listener.scaledToHeight(180)
         self.frame = 0
-        self.timer = QTimer(self, interval=100)
+        self.timer = QTimer(self, interval=80)
         self.timer.timeout.connect(self.advance)
 
     def advance(self):
-        self.frame = (self.frame + 1) % 60
+        self.frame = (self.frame + 1) % 32
         self.update()
 
     def showEvent(self, event):
@@ -30,10 +35,13 @@ class IdleScene(QWidget):
         super().hideEvent(event)
 
     def set_animation_enabled(self, visible):
-        if visible and self.isVisible() and not self.backdrop.isNull() and client_animations_enabled():
-            self.timer.start()
+        if visible and self.isVisible() and not self.listener.isNull() and client_animations_enabled():
+            if not self.timer.isActive():
+                self.timer.start()
         else:
             self.timer.stop()
+            self.frame = 0
+            self.update()
 
     def paintEvent(self, event):
         if self.backdrop.isNull():
@@ -45,19 +53,33 @@ class IdleScene(QWidget):
             painter.drawPixmap(QRect(origin, size), self.backdrop)
             painter.save()
             painter.translate(origin)
-            painter.scale(size.width() / 320, size.height() / 180)
-            self.paint_reflections(painter)
+            painter.scale(size.width() / self.backdrop.width(), size.height() / self.backdrop.height())
+            self.paint_listener(painter)
             painter.restore()
-            painter.fillRect(self.rect(), QColor(12, 18, 27, 86))
+            shade = QLinearGradient(0, 0, self.width(), 0)
+            shade.setColorAt(0.0, QColor(14, 20, 31, 18))
+            shade.setColorAt(0.44, QColor(14, 20, 31, 30))
+            shade.setColorAt(0.66, QColor(14, 20, 31, 171))
+            shade.setColorAt(1.0, QColor(14, 20, 31, 187))
+            painter.fillRect(self.rect(), shade)
 
-    def paint_reflections(self, painter):
-        phase = self.frame * tau / 60
-        for index, (x, y, width) in enumerate(((72, 125, 11), (115, 146, 14), (226, 134, 22), (253, 152, 15))):
-            wave = phase + index * 1.5
-            painter.fillRect(x + round(sin(wave) * 4), y, width, 1, QColor(139, 160, 195, 22 + round(cos(wave) * 14)))
-        for index, (x, y) in enumerate(((21, 145), (79, 152), (268, 160), (296, 145))):
-            drift = phase + index * 2
-            painter.fillRect(
-                x + round(sin(drift) * 4), y + round(cos(drift) * 3),
-                2, 1, QColor(246, 193, 132, 89 + round(cos(drift) * 45)),
-            )
+    def paint_listener(self, painter):
+        if self.listener.isNull():
+            return
+        phase = self.frame * tau / 32
+        bob = round(1.5 * (1 - cos(phase * 4)))
+        painter.fillRect(83, 166, 88, 4, QColor(31, 29, 44, 65))
+        painter.save()
+        painter.translate(127, 170 - bob)
+        painter.rotate(4 * sin(phase))
+        painter.drawPixmap(QPoint(-80, -144), self.listener)
+        painter.restore()
+        if self.timer.isActive():
+            for offset, start_x in ((0, 190), (16, 202)):
+                progress = ((self.frame + offset) % 32) / 32
+                x = start_x + round(progress * 7)
+                y = 100 - round(progress * 20)
+                color = QColor(240, 215, 168, round(181 * sin(progress * tau / 2)))
+                painter.fillRect(x, y + 6, 4, 3, color)
+                painter.fillRect(x + 3, y, 2, 7, color)
+                painter.fillRect(x + 4, y, 4, 2, color)

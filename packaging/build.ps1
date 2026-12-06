@@ -9,7 +9,7 @@ $release = Join-Path $projectRoot 'dist\WebManagerPortable'
 Push-Location $projectRoot
 try {
     $options = @('--noconfirm', '--onedir', '--distpath', $release, '--workpath', 'build\pyinstaller', '--specpath', 'build')
-    $idleScene = '{0}:webmanager/ui/assets' -f (Join-Path $projectRoot 'src\webmanager\ui\assets\pixel-lake.png')
+    $idleScene = '{0}:webmanager/ui/assets' -f (Join-Path $projectRoot 'src\webmanager\ui\assets')
     & $python -m PyInstaller @options --add-data $idleScene --windowed --name WebManager packaging\desktop.py
     if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
     & $python -m PyInstaller @options --console --name WebManagerHost packaging\native_host.py
