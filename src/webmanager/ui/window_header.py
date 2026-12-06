@@ -1,6 +1,6 @@
 from PySide6.QtCore import QEvent, QPointF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QRegion
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QToolButton, QWidget
 
 
 def control_icon(shape):
@@ -27,6 +27,44 @@ def control_icon(shape):
     return QIcon(pixmap)
 
 
+def brand_mark():
+    pixmap = QPixmap(96, 60)
+    pixmap.setDevicePixelRatio(3)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    mint_fold = QPainterPath(QPointF(10.5, 10))
+    mint_fold.lineTo(13.5, 4.9)
+    mint_fold.cubicTo(14.2, 3.8, 15.6, 3.8, 16.2, 4.9)
+    mint_fold.lineTo(17.2, 6.9)
+    mint_fold.lineTo(13.5, 14.2)
+    mint_fold.closeSubpath()
+
+    lavender_ribbon = QPainterPath(QPointF(0.7, 12.6))
+    lavender_ribbon.lineTo(7.2, 2.1)
+    lavender_ribbon.cubicTo(8.8, -0.5, 12.3, -0.5, 13.9, 2.1)
+    lavender_ribbon.lineTo(15.2, 4.3)
+    lavender_ribbon.cubicTo(14.4, 4, 13.8, 4.4, 13.3, 5.2)
+    lavender_ribbon.lineTo(6.9, 15.9)
+    lavender_ribbon.cubicTo(4.6, 19.7, -1.4, 16.2, 0.7, 12.6)
+    lavender_ribbon.closeSubpath()
+    lavender_ribbon.moveTo(13.5, 14.2)
+    lavender_ribbon.lineTo(20.8, 2.3)
+    lavender_ribbon.cubicTo(22.5, -0.6, 26.3, -0.4, 27.7, 2.8)
+    lavender_ribbon.lineTo(31.6, 12.8)
+    lavender_ribbon.cubicTo(33.4, 16.8, 27.5, 19.4, 25.8, 15.6)
+    lavender_ribbon.lineTo(23.2, 9.7)
+    lavender_ribbon.lineTo(19.2, 16.3)
+    lavender_ribbon.cubicTo(17.6, 18.8, 15.1, 17.8, 13.5, 14.2)
+    lavender_ribbon.closeSubpath()
+
+    with QPainter(pixmap) as painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(0, 1)
+        painter.fillPath(mint_fold, QColor("#8EE3C1"))
+        painter.fillPath(lavender_ribbon, QColor("#B5A0FF"))
+    return pixmap
+
+
 class WindowHeader(QWidget):
     def __init__(self, window):
         super().__init__(window)
@@ -36,10 +74,9 @@ class WindowHeader(QWidget):
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(12, 6, 8, 6)
         self.row.setSpacing(8)
-        self.brand = QLabel("WebManager")
-        self.brand.setObjectName("brand")
+        self.brand = QLabel()
+        self.brand.setPixmap(brand_mark())
         self.brand.setAccessibleName("WebManager")
-        self.brand.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.brand.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.row.addWidget(self.brand)
 
@@ -74,12 +111,6 @@ class WindowHeader(QWidget):
             window.showNormal()
         else:
             window.showMaximized()
-
-    def resizeEvent(self, event):
-        label = "WM" if event.size().width() < 640 else "WebManager"
-        if label != self.brand.text():
-            self.brand.setText(label)
-        super().resizeEvent(event)
 
     def eventFilter(self, watched, event):
         if watched is self.window() and event.type() == QEvent.Type.WindowStateChange:

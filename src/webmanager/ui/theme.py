@@ -36,7 +36,6 @@ def apply_workspace_theme(window):
 
 WORKSPACE_STYLE = """
 #windowHeader { background: palette(window); }
-QLabel#brand { color: palette(window-text); font-size: 14px; font-weight: 700; padding: 0 7px 0 3px; }
 #browserSurface { background: palette(base); }
 QLabel#panelHeading { color: palette(window-text); font-size: 23px; font-weight: 600; }
 QLabel#panelHint { color: palette(placeholder-text); }
