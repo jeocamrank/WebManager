@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
         self.embed_windows = embed_windows
         self.dock_windows = dock_windows
         self.docked = None
+        self.native_size_move = False
         self.workspace = Workspace()
         self.panes: dict[int, BrowserPane] = {}
         self.links = {}
@@ -246,7 +247,9 @@ class MainWindow(QMainWindow):
     def nativeEvent(self, event_type, message):
         if event_type == b"windows_generic_MSG":
             resizable = not (self.isMaximized() or self.isFullScreen())
-            result = native_frame_result(message, resizable, self.on_exit_size_move)
+            result = native_frame_result(
+                message, resizable, on_enter_size_move=self.on_enter_size_move, on_exit_size_move=self.on_exit_size_move
+            )
             if result is not None:
                 return True, result
             if self.embed_windows and (target := descendant_click_target(message)):
@@ -290,8 +293,16 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self.schedule_dock_sync()
 
+    def on_enter_size_move(self):
+        self.native_size_move = True
+        self.dock_prompt_timer.stop()
+
     def on_exit_size_move(self):
+        self.native_size_move = False
         self.header.reset_drag()
+        if self.docked:
+            self.docked.reveal_pending = True
+            self.docked.focus_pending = True
         self.schedule_dock_sync()
 
     def schedule_dock_sync(self):
@@ -583,6 +594,7 @@ class MainWindow(QMainWindow):
                 (reveal or self.isActiveWindow())
                 and not pane.external.isVisible()
                 and not self.dock_prompt_timer.isActive()
+                and not self.native_size_move
             ):
                 self.dock_prompt_timer.start()
         return False

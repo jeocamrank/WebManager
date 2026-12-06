@@ -45,6 +45,12 @@ class WindowDockingTests(unittest.TestCase):
                     window.setWindowState(state)
                     app.processEvents()
                     assert dock.reveal_pending and dock.focus_pending, state
+                dock.reveal_pending = dock.focus_pending = False
+                window.on_enter_size_move()
+                assert window.native_size_move
+                window.on_exit_size_move()
+                assert not window.native_size_move
+                assert dock.reveal_pending and dock.focus_pending
             finally:
                 window.docked = None
                 window.close()
@@ -268,10 +274,13 @@ class WindowDockingTests(unittest.TestCase):
             patch.object(frame.api, "client_to_screen", side_effect=map_grip),
             patch.object(frame.api, "get_window_rect", side_effect=host_bounds),
             patch.object(frame, "get_window_dpi", return_value=120),
+            patch.object(frame.api, "get_foreground", return_value=10),
+            patch.object(frame.api, "foreground") as activate,
             patch.object(frame, "release_capture") as release,
             patch.object(frame, "post_message", return_value=True) as post,
         ):
             message = wt.MSG(hWnd=40, message=frame.WM_LBUTTONDOWN, lParam=1354 | (435 << 16))
             self.assertTrue(frame.start_native_resize(20, ct.addressof(message)))
+            activate.assert_called_once_with(20)
             release.assert_called_once()
             post.assert_called_once_with(20, frame.WM_NCLBUTTONDOWN, 11, (-422 & 0xFFFF) | (500 << 16))

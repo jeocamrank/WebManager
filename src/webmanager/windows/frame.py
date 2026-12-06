@@ -8,6 +8,7 @@ WM_NCCALCSIZE = 0x0083
 WM_NCHITTEST = 0x0084
 WM_NCLBUTTONDOWN = 0x00A1
 WM_LBUTTONDOWN = 0x0201
+WM_ENTERSIZEMOVE = 0x0231
 WM_EXITSIZEMOVE = 0x0232
 GWL_STYLE = -16
 WS_THICKFRAME = 0x00040000
@@ -29,13 +30,15 @@ def enable_native_resize(hwnd):
         api.checked(api.set_position(hwnd, None, 0, 0, 0, 0, flags))
 
 
-def native_frame_result(message, resizable, on_exit_size_move=None):
+def native_frame_result(message, resizable, *, on_enter_size_move=None, on_exit_size_move=None):
     native = wt.MSG.from_address(int(message))
     if native.message == WM_NCCALCSIZE and native.wParam:
         # Keep the entire window as client area while Windows handles edge resizing.
         return 0
     if native.message == WM_NCHITTEST and resizable:
         return resize_hit(native.hWnd, native.lParam)
+    if native.message == WM_ENTERSIZEMOVE and on_enter_size_move is not None:
+        on_enter_size_move()
     if native.message == WM_EXITSIZEMOVE and on_exit_size_move is not None:
         on_exit_size_move()
     return None
@@ -53,6 +56,9 @@ def start_native_resize(hwnd, message):
     hit = resize_hit(hwnd, coordinates)
     if hit is None:
         return False
+    # The no-activate grip leaves the browser foreground until the resize is requested.
+    if api.get_foreground() != hwnd:
+        api.foreground(hwnd)
     release_capture()
     return bool(post_message(hwnd, WM_NCLBUTTONDOWN, hit, coordinates))
 
