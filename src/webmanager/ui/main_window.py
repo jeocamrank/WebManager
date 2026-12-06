@@ -17,6 +17,7 @@ from ..windows.docking import DockedWindow
 from ..windows.embedding import Attachment, descendant_click_target
 from ..windows.frame import enable_native_resize, native_frame_result
 from ..workspace import Entry, Workspace
+from .idle_scene import IdleScene
 from .tab_drag import TAB_MIME, BrowserPickerList, BrowserTabList, SharedTabBar, usable_drop
 from .theme import apply_workspace_theme
 from .window_header import DockResizeGrip, WindowHeader, control_icon
@@ -25,8 +26,8 @@ from .window_header import DockResizeGrip, WindowHeader, control_icon
 LOG = logging.getLogger(__name__)
 
 
-def workspace_prompt(title, hint, button_text, action):
-    prompt = QWidget()
+def workspace_prompt(title, hint, button_text, action, *, surface=None):
+    prompt = QWidget() if surface is None else surface
     card = QVBoxLayout(prompt)
     card.setContentsMargins(24, 20, 24, 20)
     card.setSpacing(8)
@@ -187,6 +188,7 @@ class MainWindow(QMainWindow):
             window_hint,
             "Thêm cửa sổ",
             self.open_window_picker,
+            surface=IdleScene(),
         )
         self.stack.addWidget(self.empty_view)
         self.setCentralWidget(self.stack)
@@ -260,13 +262,15 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == QEvent.Type.WindowStateChange and self.docked:
-            if self.isMinimized():
-                self.dock_resize_grip.hide()
-                self.docked.minimize()
-            else:
-                self.schedule_dock_sync()
-        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+        if event.type() == QEvent.Type.WindowStateChange:
+            self.empty_view.set_animation_enabled(not self.isMinimized())
+            if self.docked:
+                if self.isMinimized():
+                    self.dock_resize_grip.hide()
+                    self.docked.minimize()
+                else:
+                    self.schedule_dock_sync()
+        elif event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             if self.docked:
                 self.docked.reveal_pending = True
             self.schedule_dock_sync()

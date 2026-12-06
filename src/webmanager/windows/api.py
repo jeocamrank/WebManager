@@ -86,6 +86,13 @@ set_position = bind(user32, "SetWindowPos", wt.BOOL, wt.HWND, wt.HWND, ct.c_int,
 show_async = bind(user32, "ShowWindowAsync", wt.BOOL, wt.HWND, ct.c_int)
 show = bind(user32, "ShowWindow", wt.BOOL, wt.HWND, ct.c_int)
 foreground = bind(user32, "SetForegroundWindow", wt.BOOL, wt.HWND)
+system_parameters = bind(user32, "SystemParametersInfoW", wt.BOOL, wt.UINT, wt.UINT, ct.c_void_p, wt.UINT)
+
+
+def client_animations_enabled():
+    enabled = wt.BOOL()
+    spi_get_client_area_animation = 0x1042
+    return bool(system_parameters(spi_get_client_area_animation, 0, ct.byref(enabled), 0) and enabled.value)
 
 
 def checked(result):
