@@ -238,7 +238,7 @@ class MainWindow(QMainWindow):
         self.dock_timer.timeout.connect(self.sync_dock)
         self.dock_geometry_timer = QTimer(self, singleShot=True)
         self.dock_geometry_timer.timeout.connect(self.sync_dock)
-        self.dock_prompt_timer = QTimer(self, interval=450, singleShot=True)
+        self.dock_prompt_timer = QTimer(self, singleShot=True)
         self.dock_prompt_timer.timeout.connect(self.show_dock_prompt)
         self.settings.restore_window(self)
         add_button.setFocus()
@@ -269,17 +269,17 @@ class MainWindow(QMainWindow):
             if self.docked:
                 self.dock_resize_grip.hide()
                 if self.isMinimized():
-                    self.docked.minimize()
+                    self.dock_prompt_timer.stop()
+                    for pane in self.panes.values():
+                        if pane.dock:
+                            pane.dock.minimize()
                 else:
                     changed = event.oldState() ^ self.windowState()
                     states = (
                         Qt.WindowState.WindowMinimized | Qt.WindowState.WindowMaximized | Qt.WindowState.WindowFullScreen
                     )
                     if changed & states:
-                        # Windows can raise the host over a browser that is already aligned.
-                        self.docked.reveal_pending = True
-                        self.docked.focus_pending = True
-                    self.schedule_dock_sync()
+                        self.resume_dock()
         elif event.type() == QEvent.Type.ActivationChange:
             if self.docked and self.isActiveWindow():
                 self.docked.reveal_pending = True
@@ -300,10 +300,16 @@ class MainWindow(QMainWindow):
     def on_exit_size_move(self):
         self.native_size_move = False
         self.header.reset_drag()
+        self.resume_dock()
+
+    def resume_dock(self):
         if self.docked:
-            self.docked.reveal_pending = True
-            self.docked.focus_pending = True
-        self.schedule_dock_sync()
+            self.docked.request_reveal()
+            self.dock_prompt_timer.stop()
+            pane = self.stack.currentWidget()
+            if isinstance(pane, BrowserPane):
+                pane.external.hide()
+            self.schedule_dock_sync()
 
     def schedule_dock_sync(self):
         if self.docked and not self.dock_geometry_timer.isActive():
@@ -596,7 +602,7 @@ class MainWindow(QMainWindow):
                 and not self.dock_prompt_timer.isActive()
                 and not self.native_size_move
             ):
-                self.dock_prompt_timer.start()
+                self.dock_prompt_timer.start(1000 if self.docked.resume_pending else 450)
         return False
 
     def show_dock_prompt(self):
@@ -606,6 +612,7 @@ class MainWindow(QMainWindow):
             and isinstance(pane, BrowserPane)
             and self.docked.window == pane.window
             and not self.isMinimized()
+            and self.isActiveWindow()
         ):
             pane.external.show()
 

@@ -3,6 +3,7 @@
 import ctypes as ct
 from ctypes import wintypes as wt
 from dataclasses import dataclass
+from time import monotonic
 
 from . import api
 from .discovery import BrowserWindow, same_window, top_level
@@ -66,6 +67,7 @@ class DockedWindow:
     focus_pending: bool = False
     frame_insets: tuple[int, int, int, int] = (0, 0, 0, 0)
     outgoing_window: BrowserWindow | None = None
+    resume_until: float | None = None
 
     @classmethod
     def capture(cls, window, host, pane):
@@ -89,6 +91,16 @@ class DockedWindow:
             api.show(hwnd, SW_SHOWMINNOACTIVE)
             self.reveal_pending = True
 
+    def request_reveal(self):
+        self.reveal_pending = True
+        self.focus_pending = True
+        # The shell can reorder windows again while its restore animation finishes.
+        self.resume_until = monotonic() + 0.5
+
+    @property
+    def resume_pending(self):
+        return self.resume_until is not None
+
     def sync(self, reveal=False):
         self.reveal_pending |= reveal
         hwnd = self.window.hwnd
@@ -104,11 +116,20 @@ class DockedWindow:
         if switching:
             # The outgoing browser may retain foreground during the handoff.
             foreground = self.host
-        if foreground not in (self.host, hwnd) or api.is_minimized(self.host):
+        if api.is_minimized(self.host):
             return False
+        resuming_in_background = foreground not in (self.host, hwnd)
+        if resuming_in_background:
+            if not self.resume_pending:
+                return False
+            # A restored workspace can be visible before Windows transfers foreground.
+            # Position its browser with the host while leaving the active window alone.
+            foreground = self.host
         if not same_window(self.window) or not top_level(hwnd) or is_topmost(hwnd):
             return False
         if not api.is_visible(hwnd):
+            if self.resume_pending:
+                api.show_async(hwnd, SW_SHOWNOACTIVATE)
             return False
 
         current = wt.RECT()
@@ -121,6 +142,9 @@ class DockedWindow:
             return False
         if minimized or api.is_maximized(hwnd):
             # Chromium can re-maximize after the initial dock, including when restoring on another monitor.
+            if self.resume_pending:
+                api.show_async(hwnd, SW_SHOWNOACTIVATE)
+                return False
             api.show(hwnd, SW_SHOWNOACTIVATE)
             if api.is_minimized(hwnd) or api.is_maximized(hwnd):
                 return False
@@ -186,8 +210,11 @@ class DockedWindow:
                 if self.focus_pending and (switching or active_hwnd == self.host) and api.get_foreground() == active_hwnd:
                     api.foreground(hwnd)
                 return False
+        if self.resume_until is not None and (resuming_in_background or monotonic() < self.resume_until):
+            return True
         self.reveal_pending = False
         self.focus_pending = False
+        self.resume_until = None
         self.outgoing_window = None
         return True
 

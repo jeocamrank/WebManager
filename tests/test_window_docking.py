@@ -34,29 +34,52 @@ class WindowDockingTests(unittest.TestCase):
             from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QApplication
             from webmanager.ui.main_window import MainWindow
+            from webmanager.windows.docking import DockedWindow, BrowserWindow, api
 
             app = QApplication([])
             window = MainWindow(Mock(), connect_browsers=False, dock_windows=True)
-            dock = Mock(reveal_pending=False, focus_pending=False)
+            dock = DockedWindow(BrowserWindow(10, 11, 12, "chrome", ""), 20, 30, api.WindowPlacement())
             window.docked = dock
             try:
                 for state in (Qt.WindowState.WindowMaximized, Qt.WindowState.WindowNoState):
                     dock.reveal_pending = dock.focus_pending = False
+                    dock.resume_until = None
                     window.setWindowState(state)
                     app.processEvents()
-                    assert dock.reveal_pending and dock.focus_pending, state
+                    assert dock.reveal_pending and dock.focus_pending and dock.resume_pending, state
                 dock.reveal_pending = dock.focus_pending = False
+                dock.resume_until = None
                 window.on_enter_size_move()
                 assert window.native_size_move
                 window.on_exit_size_move()
                 assert not window.native_size_move
-                assert dock.reveal_pending and dock.focus_pending
+                assert dock.reveal_pending and dock.focus_pending and dock.resume_pending
             finally:
                 window.docked = None
                 window.close()
         """)
         result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_restoring_the_workspace_requests_browser_restore_while_foreground_is_elsewhere(self):
+        with (
+            patch.object(docking.api, "get_foreground", return_value=40),
+            patch.object(docking.api, "get_ancestor", return_value=40),
+            patch.object(docking, "same_window", return_value=True),
+            patch.object(docking, "top_level", return_value=True),
+            patch.object(docking, "is_topmost", return_value=False),
+            patch.object(docking, "is_fullscreen", return_value=False),
+            patch.object(docking.api, "is_visible", return_value=True),
+            patch.object(docking.api, "is_minimized", side_effect=lambda hwnd: hwnd == 10),
+            patch.object(docking.api, "get_window_rect", return_value=True),
+            patch.object(docking.api, "show_async", return_value=True) as show,
+            patch.object(docking.api, "foreground") as activate,
+        ):
+            self.dock.request_reveal()
+            self.assertFalse(self.dock.sync())
+            show.assert_called_once_with(10, docking.SW_SHOWNOACTIVATE)
+            activate.assert_not_called()
+            self.assertTrue(self.dock.resume_pending)
 
     def test_sync_retries_pending_reveal_after_focus_and_restore_delays(self):
         def get_client_rect(_hwnd, output):
