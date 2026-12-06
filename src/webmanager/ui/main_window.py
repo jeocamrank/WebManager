@@ -2,7 +2,7 @@ import logging
 from dataclasses import replace
 from html import escape
 
-from PySide6.QtCore import QEvent, QFileInfo, QModelIndex, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QFileInfo, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDockWidget, QFileIconProvider, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMainWindow,
@@ -18,7 +18,7 @@ from ..windows.embedding import Attachment, descendant_click_target
 from ..windows.frame import enable_native_resize, native_frame_result
 from ..workspace import Entry, Workspace
 from .idle_scene import IdleScene
-from .tab_drag import TAB_MIME, BrowserPickerList, BrowserTabList, SharedTabBar, usable_drop
+from .tab_drag import BrowserPickerList, SharedTabBar, usable_drop
 from .theme import apply_workspace_theme
 from .window_header import DockResizeGrip, WindowHeader, control_icon
 
@@ -72,7 +72,7 @@ class BrowserPane(QWidget):
         if dock_window:
             hint = "Bấm để đưa cửa sổ về vùng nội dung."
             button = "Hiển thị trong WebManager"
-            action = lambda: dock_window(self)
+            action = lambda: dock_window(self, request_focus=True)
         else:
             hint = "Chọn cửa sổ gốc để tiếp tục xem trang."
             button = "Đưa cửa sổ lên trước"
@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
         self.embed_windows = embed_windows
         self.dock_windows = dock_windows
         self.docked = None
+        self.native_size_move = False
         self.workspace = Workspace()
         self.panes: dict[int, BrowserPane] = {}
         self.links = {}
@@ -157,7 +158,6 @@ class MainWindow(QMainWindow):
         self.tabs.tabMoved.connect(self.workspace.move)
         self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.customContextMenuRequested.connect(self.tab_menu)
-        self.tabs.browser_tab_dropped.connect(lambda session, tab, index: self.add_browser_tab(session, tab, index=index))
         self.tabs.link_dropped.connect(self.open_link)
         toolbar.addWidget(self.tabs)
         window_hint = (
@@ -176,7 +176,6 @@ class MainWindow(QMainWindow):
         add_button.setToolTip(add_button.accessibleName())
         add_menu = QMenu(add_button)
         add_menu.addAction("Mở tab mới…", lambda: self.open_in_profile())
-        add_menu.addAction("Thêm tab đang mở…", self.open_tab_picker)
         add_menu.addAction("Thêm cửa sổ…", self.open_window_picker)
         add_button.setMenu(add_menu)
         add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -221,13 +220,6 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.window_picker)
         self.window_picker.hide()
 
-        self.tab_picker = QDockWidget("Tab đang mở", self)
-        self.tab_list = BrowserTabList()
-        self.tab_list.setAccessibleName("Danh sách tab của các hồ sơ đã kết nối")
-        self.tab_list.itemActivated.connect(lambda item: self.add_browser_tab(*item.data(Qt.ItemDataRole.UserRole)))
-        self.tab_picker.setWidget(self.tab_list)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.tab_picker)
-        self.tab_picker.hide()
         self.bridge = BrowserBridge(self)
         self.bridge.changed.connect(self.sync_tabs)
         self.bridge.add_requested.connect(self.add_requested_tab)
@@ -246,6 +238,8 @@ class MainWindow(QMainWindow):
         self.dock_timer.timeout.connect(self.sync_dock)
         self.dock_geometry_timer = QTimer(self, singleShot=True)
         self.dock_geometry_timer.timeout.connect(self.sync_dock)
+        self.dock_prompt_timer = QTimer(self, singleShot=True)
+        self.dock_prompt_timer.timeout.connect(self.show_dock_prompt)
         self.settings.restore_window(self)
         add_button.setFocus()
         enable_native_resize(int(self.winId()))
@@ -253,7 +247,9 @@ class MainWindow(QMainWindow):
     def nativeEvent(self, event_type, message):
         if event_type == b"windows_generic_MSG":
             resizable = not (self.isMaximized() or self.isFullScreen())
-            result = native_frame_result(message, resizable, self.on_exit_size_move)
+            result = native_frame_result(
+                message, resizable, on_enter_size_move=self.on_enter_size_move, on_exit_size_move=self.on_exit_size_move
+            )
             if result is not None:
                 return True, result
             if self.embed_windows and (target := descendant_click_target(message)):
@@ -271,13 +267,21 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.Type.WindowStateChange:
             self.empty_view.set_animation_enabled(not self.isMinimized())
             if self.docked:
+                self.dock_resize_grip.hide()
                 if self.isMinimized():
-                    self.dock_resize_grip.hide()
-                    self.docked.minimize()
+                    self.dock_prompt_timer.stop()
+                    for pane in self.panes.values():
+                        if pane.dock:
+                            pane.dock.minimize()
                 else:
-                    self.schedule_dock_sync()
-        elif event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
-            if self.docked:
+                    changed = event.oldState() ^ self.windowState()
+                    states = (
+                        Qt.WindowState.WindowMinimized | Qt.WindowState.WindowMaximized | Qt.WindowState.WindowFullScreen
+                    )
+                    if changed & states:
+                        self.resume_dock()
+        elif event.type() == QEvent.Type.ActivationChange:
+            if self.docked and self.isActiveWindow():
                 self.docked.reveal_pending = True
             self.schedule_dock_sync()
 
@@ -289,9 +293,23 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self.schedule_dock_sync()
 
+    def on_enter_size_move(self):
+        self.native_size_move = True
+        self.dock_prompt_timer.stop()
+
     def on_exit_size_move(self):
+        self.native_size_move = False
         self.header.reset_drag()
-        self.schedule_dock_sync()
+        self.resume_dock()
+
+    def resume_dock(self):
+        if self.docked:
+            self.docked.request_reveal()
+            self.dock_prompt_timer.stop()
+            pane = self.stack.currentWidget()
+            if isinstance(pane, BrowserPane):
+                pane.external.hide()
+            self.schedule_dock_sync()
 
     def schedule_dock_sync(self):
         if self.docked and not self.dock_geometry_timer.isActive():
@@ -302,7 +320,6 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentIndex((self.tabs.currentIndex() + direction) % self.tabs.count())
 
     def open_window_picker(self):
-        self.tab_picker.hide()
         self.refresh_windows()
         self.window_picker.show()
         self.windows_list.setFocus()
@@ -323,8 +340,8 @@ class MainWindow(QMainWindow):
 
     def pick_window(self, item):
         window = item.data(Qt.ItemDataRole.UserRole)
-        self.add_browser_window(window)
         self.window_picker.hide()
+        self.add_browser_window(window)
 
     def add_browser_window(self, window):
         return self.add_entry(Entry(("window", window.hwnd), window, window.title))
@@ -349,11 +366,13 @@ class MainWindow(QMainWindow):
                     pane.detach()
                 LOG.warning("Could not embed browser window: %s", error)
                 self.notice(f"Không ghép được cửa sổ. {error}")
+        elif self.dock_windows:
+            pane.container.hide()
         else:
             pane.detach()
         return pane
 
-    def add_entry(self, entry, index=None):
+    def add_entry(self, entry):
         existing = self.workspace.index(entry.key)
         if existing is not None:
             self.tabs.setCurrentIndex(existing)
@@ -364,7 +383,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as error:
             self.notice(str(error))
             return False
-        index = self.workspace.add(entry, index)
+        index = self.workspace.add(entry)
         self.tabs.blockSignals(True)
         self.tabs.insertTab(index, self.browser_icon(entry.window), "")
         self.tabs.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -374,55 +393,12 @@ class MainWindow(QMainWindow):
         self.activate_index(index)
         return True
 
-    def open_tab_picker(self):
-        self.window_picker.hide()
-        self.refresh_tab_picker()
-        self.tab_picker.show()
-        self.tab_list.setFocus()
-        if not self.bridge.sessions:
-            self.notice("Hãy bật extension WebManager trong hồ sơ trình duyệt muốn quản lý.")
-
     def profile_name(self, peer):
         default = BROWSER_NAMES[peer.browser]
         matching = [session for session in self.bridge.sessions.values() if session.browser == peer.browser]
         if len(matching) > 1 and peer in matching:
             default += f" · Hồ sơ {matching.index(peer) + 1}"
         return self.settings.profile_label(peer.profile, default)
-
-    def refresh_tab_picker(self):
-        items = {
-            self.tab_list.item(row).data(Qt.ItemDataRole.UserRole): self.tab_list.item(row)
-            for row in range(self.tab_list.count())
-        }
-        if any(peer.tabs and peer.browser not in self.browser_icons for peer in self.bridge.sessions.values()):
-            try:
-                for window in list_windows():
-                    self.browser_icon(window)
-            except OSError:
-                LOG.debug("Could not load browser icons", exc_info=True)
-        row = 0
-        root = QModelIndex()
-        for session, peer in self.bridge.sessions.items():
-            profile = self.profile_name(peer)
-            icon = self.browser_icons.get(peer.browser, QIcon())
-            for tab in peer.tabs.values():
-                key = (session, tab.tab_id)
-                text = f"{tab.title or 'Tab mới'} · {profile}"
-                item = items.pop(key, None)
-                if item is None:
-                    item = QListWidgetItem(icon, text)
-                    item.setData(Qt.ItemDataRole.UserRole, key)
-                    self.tab_list.insertItem(row, item)
-                else:
-                    current_row = self.tab_list.row(item)
-                    if current_row != row:
-                        self.tab_list.model().moveRow(root, current_row, root, row)
-                    item.setText(text)
-                    if item.icon().cacheKey() != icon.cacheKey():
-                        item.setIcon(icon)
-                row += 1
-        for item in items.values():
-            self.tab_list.takeItem(self.tab_list.row(item))
 
     def sync_tabs(self):
         self.links = {
@@ -446,9 +422,7 @@ class MainWindow(QMainWindow):
                 if updated != entry:
                     self.update_entry(index, updated)
         if current_removed:
-            self.activate_index(self.tabs.currentIndex())
-        if self.tab_picker.isVisible():
-            self.refresh_tab_picker()
+            self.activate_index(self.tabs.currentIndex(), bring_to_front=False)
 
     def link_window(self, peer, window_id, hwnd):
         key = (peer.session, window_id)
@@ -487,7 +461,7 @@ class MainWindow(QMainWindow):
         added = self.add_browser_tab(session, tab_id, hwnd)
         self.bridge.finish_add(requester, added)
 
-    def add_browser_tab(self, session, tab_id, hwnd=0, *, index=None):
+    def add_browser_tab(self, session, tab_id, hwnd=0):
         peer = self.bridge.sessions.get(session)
         tab = peer.tabs.get(tab_id) if peer else None
         if not tab:
@@ -501,7 +475,7 @@ class MainWindow(QMainWindow):
         current = peer.tabs.get(tab_id)
         if window and self.bridge.sessions.get(session) is peer and current and current.window_id == tab.window_id:
             return self.add_entry(Entry(("tab", session, tab_id), window, current.title,
-                                        self.profile_name(peer), current.audible, current.host), index)
+                                        self.profile_name(peer), current.audible, current.host))
         return False
 
     def open_link(self, url):
@@ -527,19 +501,14 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event):
-        mime = event.mimeData()
-        over_header = self.header.geometry().contains(event.position().toPoint())
-        if usable_drop(mime) and (over_header or not mime.hasFormat(TAB_MIME)):
+        if usable_drop(event.mimeData()):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dropEvent(self, event):
         mime = event.mimeData()
-        if mime.hasFormat(TAB_MIME):
-            if self.header.geometry().contains(event.position().toPoint()):
-                self.tabs.drop_browser_tab(event, self.tabs.count())
-        elif usable_drop(mime):
+        if usable_drop(mime):
             self.open_link(mime.urls()[0].toString())
             event.acceptProposedAction()
 
@@ -575,50 +544,87 @@ class MainWindow(QMainWindow):
             peer = self.bridge.sessions.get(session)
             tab = peer.tabs.get(tab_id) if peer else None
             if not tab or self.links.get((session, tab.window_id)) != entry.window or not same_window(entry.window):
-                self.notice("Tab hoặc cửa sổ nguồn đã thay đổi. Hãy chọn lại tab trong danh sách.")
+                self.notice("Tab hoặc cửa sổ nguồn đã thay đổi. Hãy thử thêm lại từ tiện ích WebManager.")
                 return
             focus_browser = bring_to_front and not (pane.attachment or self.dock_windows)
             if not self.bridge.activate(session, tab_id, focus=focus_browser, window_id=tab.window_id):
-                self.notice("Hồ sơ đã ngắt kết nối. Hãy tải lại danh sách tab.")
+                self.notice("Hồ sơ đã ngắt kết nối. Hãy tải lại tiện ích WebManager.")
                 return
+        if self.dock_windows:
+            pane.external.hide()
         self.stack.setCurrentWidget(pane)
         pane.resize_browser()
         if self.dock_windows:
-            self.dock_pane(pane)
+            self.dock_pane(pane, request_focus=bring_to_front)
         elif entry.key[0] == "window" and not pane.attachment and bring_to_front:
             bring_forward(pane.window)
 
-    def dock_pane(self, pane):
+    def dock_pane(self, pane, *, request_focus=False):
+        self.dock_prompt_timer.stop()
+        pane.external.hide()
+        outgoing = None
         try:
-            if self.docked and self.docked is not pane.dock:
-                self.docked.restore(keep_focus=True)
-                self.docked = None
-                self.dock_timer.stop()
             if not pane.dock:
                 pane.dock = DockedWindow.capture(pane.window, int(self.winId()), int(pane.winId()))
+            if self.docked and self.docked is not pane.dock:
+                self.docked.park()
+                outgoing = self.docked.window
             self.docked = pane.dock
-            self.align_dock(reveal=True)
-            self.dock_timer.start()
+            if outgoing:
+                self.docked.outgoing_window = outgoing
         except (OSError, ValueError) as error:
             self.dock_resize_grip.hide()
+            pane.external.show()
             self.notice(f"Chưa đặt được cửa sổ vào vùng nội dung. {error}")
-            bring_forward(pane.window)
+            return
 
-    def sync_dock(self):
+        self.docked.focus_pending = request_focus
+        self.dock_timer.start()
+        if not self.sync_dock(reveal=True):
+            if request_focus and not outgoing:
+                self.activateWindow()
+            self.schedule_dock_sync()
+
+    def sync_dock(self, *, reveal=False):
         pane = self.stack.currentWidget()
         if self.docked and isinstance(pane, BrowserPane) and self.docked.window == pane.window:
             try:
-                self.align_dock()
+                if self.align_dock(reveal=reveal):
+                    self.dock_prompt_timer.stop()
+                    pane.external.hide()
+                    return True
             except OSError:
+                self.dock_resize_grip.hide()
                 LOG.debug("Browser dock sync failed", exc_info=True)
+            if (
+                (reveal or self.isActiveWindow())
+                and not pane.external.isVisible()
+                and not self.dock_prompt_timer.isActive()
+                and not self.native_size_move
+            ):
+                self.dock_prompt_timer.start(1000 if self.docked.resume_pending else 450)
+        return False
+
+    def show_dock_prompt(self):
+        pane = self.stack.currentWidget()
+        if (
+            self.docked
+            and isinstance(pane, BrowserPane)
+            and self.docked.window == pane.window
+            and not self.isMinimized()
+            and self.isActiveWindow()
+        ):
+            pane.external.show()
 
     def align_dock(self, *, reveal=False):
-        if self.docked.sync(reveal=reveal) and not (self.isMaximized() or self.isFullScreen()):
+        aligned = self.docked.sync(reveal=reveal)
+        if aligned and not (self.isMaximized() or self.isFullScreen()):
             self.dock_resize_grip.setGeometry(self.geometry())
             self.dock_resize_grip.show()
             self.docked.place_resize_grip(int(self.dock_resize_grip.winId()))
         else:
             self.dock_resize_grip.hide()
+        return aligned
 
     def release_dock(self, pane):
         if not pane.dock:
@@ -628,6 +634,7 @@ class MainWindow(QMainWindow):
             self.dock_resize_grip.hide()
             self.docked = None
             self.dock_timer.stop()
+            self.dock_prompt_timer.stop()
         pane.dock = None
 
     def update_entry(self, index, entry):
@@ -672,7 +679,7 @@ class MainWindow(QMainWindow):
                 if title and title != entry.title:
                     self.update_entry(index, replace(entry, title=title))
         if removed_current:
-            self.activate_index(self.tabs.currentIndex())
+            self.activate_index(self.tabs.currentIndex(), bring_to_front=False)
         if not self.isMinimized() and isinstance(pane := self.stack.currentWidget(), BrowserPane):
             # Chromium can resize or move its own HWND when toggling page fullscreen.
             pane.resize_browser()

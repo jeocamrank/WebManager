@@ -2,6 +2,8 @@ from PySide6.QtCore import QEvent, QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from ..windows.frame import start_native_resize
+
 
 def control_icon(shape):
     pixmap = QPixmap(32, 32)
@@ -178,7 +180,7 @@ class DockResizeGrip(QWidget):
         # A nonzero alpha keeps the resize edges hit-testable on Windows.
         with QPainter(self) as painter:
             painter.setClipRegion(self.mask())
-            painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 16))
 
     def edges_at(self, point):
         edges = Qt.Edge(0)
@@ -204,10 +206,7 @@ class DockResizeGrip(QWidget):
             cursor = Qt.CursorShape.SizeBDiagCursor
         self.setCursor(cursor)
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            edges = self.edges_at(event.position().toPoint())
-            if self.parentWidget().windowHandle().startSystemResize(edges):
-                event.accept()
-                return
-        super().mousePressEvent(event)
+    def nativeEvent(self, event_type, message):
+        if event_type == b"windows_generic_MSG" and start_native_resize(int(self.parentWidget().winId()), message):
+            return True, 0
+        return super().nativeEvent(event_type, message)

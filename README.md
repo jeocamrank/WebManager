@@ -39,7 +39,7 @@ Kéo một tab trên thanh chung sang trái hoặc phải để đổi thứ t�
 1. Giữ các thư mục trong `dist\WebManagerPortable` cùng nhau. Mở `WebManager\WebManager.exe`.
 2. Chạy `.\register-native-host.ps1 -Browser Chrome` từ thư mục portable để đăng ký host cho tài khoản Windows hiện tại. Muốn thử Cốc Cốc, chạy với `-Browser CocCoc`.
 3. Trong từng hồ sơ cần quản lý, mở trang quản lý tiện ích, bật chế độ nhà phát triển và dùng **Tải tiện ích đã giải nén** với thư mục `extension` trong bản portable. Sau khi cập nhật WebManager hoặc đăng ký lại host, bấm **Tải lại** ở extension để trình duyệt dùng bản đi kèm hiện tại.
-4. Để thêm một tab từ trình duyệt vào thanh chung, chọn **+ → Thêm tab đang mở…**, rồi bấm vào mục hoặc kéo mục lên thanh chung. Bạn cũng có thể bấm **Thêm tab này** từ biểu tượng extension và xác nhận cửa sổ nguồn nếu được hỏi.
+4. Để thêm một tab từ trình duyệt vào thanh chung, bấm **Thêm tab này** từ biểu tượng extension và xác nhận cửa sổ nguồn nếu được hỏi. Để thêm cả cửa sổ, chọn **+ → Thêm cửa sổ…**.
 5. Khi gỡ kết nối, chạy `.\register-native-host.ps1 -Browser Chrome -Unregister` cho trình duyệt đã đăng ký và gỡ extension khỏi các hồ sơ đã chọn.
 
 Khi chuyển bản portable sang thư mục khác, chạy lại script đăng ký từ thư mục mới cho từng trình duyệt cần dùng. Mỗi trình duyệt lưu đường dẫn host riêng. Sau đó bấm **Tải lại** tiện ích để kết nối với host ở thư mục mới.
