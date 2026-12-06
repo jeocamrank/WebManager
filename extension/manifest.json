@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "WebManager",
+  "version": "0.1.2",
+  "description": "Thêm và chuyển giữa các tab đang dùng trong WebManager.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2aFl2aAXNnEapz8zpiA2jO+I9m+JCaT8yaCha6plG2asRe/K7/7rBZ6rHlQkEdZCVXOI0ZNSQEroltYLbVmw6Ji1qL6h+VnlA3ggX4WR2grAf6Wh9IfNW1sVKe7/gEAwQSeIZBiMMkJPX6zUnhX7aAqL0K1AdfrT3ZCgNq5qkeQWGDAb8pNRwUsrQ+4rnvW5iu25ZTmMlSfhn5fJVU1ss9QQP05w778XD5KhrDXp9RZ+E3x/ZS4R8D2PxiIJ04CtDnZSuOCTbhbXME8eZaQCWZsa/iDhdGgupaRrw71HMwQ00HXb+gTeMhFEKM0pK91OWqz1mb0bzD7GfXDx7IWIxwIDAQAB",
+  "permissions": ["tabs", "nativeMessaging", "storage"],
+  "incognito": "not_allowed",
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Thêm tab vào WebManager" }
+}

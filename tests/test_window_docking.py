@@ -1,0 +1,119 @@
+import sys
+import unittest
+from unittest.mock import patch
+
+if sys.platform == "win32":
+    from webmanager.windows import docking
+
+
+@unittest.skipUnless(sys.platform == "win32", "Win32 browser docking")
+class WindowDockingTests(unittest.TestCase):
+    def setUp(self):
+        window = docking.BrowserWindow(10, 11, 12, "chrome", "Browser")
+        placement = docking.api.WindowPlacement()
+        placement.showCmd = docking.SW_SHOWMAXIMIZED
+        self.dock = docking.DockedWindow(window, 20, 30, placement)
+
+    def test_sync_keeps_unrelated_foreground_window_in_front(self):
+        with (
+            patch.object(docking.api, "get_foreground", return_value=40),
+            patch.object(docking.api, "set_position") as position,
+            patch.object(docking.api, "show") as show,
+        ):
+            self.dock.sync(reveal=True)
+            position.assert_not_called()
+            show.assert_not_called()
+
+    def test_sync_does_not_resize_fullscreen_browser_on_the_left_monitor(self):
+        def get_window_rect(_hwnd, output):
+            output._obj.left, output._obj.bottom = -1920, 1080
+            return True
+
+        def get_monitor_info(_monitor, output):
+            output._obj.monitor.left, output._obj.monitor.bottom = -1920, 1080
+            return True
+
+        with (
+            patch.object(docking, "same_window", return_value=True),
+            patch.object(docking, "top_level", return_value=True),
+            patch.object(docking.api, "get_foreground", return_value=10),
+            patch.object(docking.api, "get_style", return_value=0),
+            patch.object(docking.api, "is_visible", return_value=True),
+            patch.object(docking.api, "is_minimized", return_value=False),
+            patch.object(docking.api, "is_maximized", return_value=False),
+            patch.object(docking.api, "get_window_rect", side_effect=get_window_rect),
+            patch.object(docking.api, "monitor_from_window", return_value=40),
+            patch.object(docking.api, "get_monitor_info", side_effect=get_monitor_info),
+            patch.object(docking.api, "set_position") as position,
+        ):
+            self.dock.sync()
+            position.assert_not_called()
+
+    def test_sync_fills_the_pane_with_the_visible_browser_frame(self):
+        browser_rect = [100, 150, 800, 690]
+
+        def rect(output, left, top, right, bottom):
+            output._obj.left, output._obj.top = left, top
+            output._obj.right, output._obj.bottom = right, bottom
+            return True
+
+        def get_window_rect(hwnd, output):
+            if hwnd == self.dock.host:
+                return rect(output, 300, 200, 900, 700)
+            return rect(output, *browser_rect)
+
+        def get_visible_rect(_hwnd, _attribute, output, _size):
+            left, top, right, bottom = browser_rect
+            rect(output, left + 8, top, right - 8, bottom - 8)
+            return 0
+
+        def map_pane(_hwnd, output):
+            output._obj.x, output._obj.y = 301, 250
+            return True
+
+        with (
+            patch.object(docking, "same_window", return_value=True),
+            patch.object(docking, "top_level", return_value=True),
+            patch.object(docking, "is_topmost", return_value=False),
+            patch.object(docking.api, "get_foreground", return_value=10),
+            patch.object(docking.api, "get_window", return_value=20),
+            patch.object(docking.api, "get_style", return_value=docking.WS_THICKFRAME),
+            patch.object(docking.api, "is_visible", return_value=True),
+            patch.object(docking.api, "is_minimized", return_value=False),
+            patch.object(docking.api, "is_maximized", return_value=False),
+            patch.object(docking.api, "get_window_rect", side_effect=get_window_rect),
+            patch.object(docking.api, "get_dwm_window_attribute", side_effect=get_visible_rect),
+            patch.object(docking.api, "client_to_screen", side_effect=map_pane),
+            patch.object(docking.api, "get_client_rect", side_effect=lambda _hwnd, output: rect(output, 0, 0, 598, 449)),
+            patch.object(docking.api, "set_position", return_value=True) as position,
+        ):
+            self.assertTrue(self.dock.sync())
+            position.assert_called_once_with(10, None, 292, 250, 616, 458, docking.SWP_NOACTIVATE | docking.SWP_NOZORDER)
+
+            position.reset_mock()
+            browser_rect[:] = [100, 150, 716, 608]
+            self.assertTrue(self.dock.sync())
+            move_only = docking.SWP_NOACTIVATE | docking.SWP_NOZORDER | docking.SWP_NOSIZE
+            position.assert_called_once_with(10, None, 292, 250, 616, 458, move_only)
+
+    def test_switch_restores_bounds_without_activating_maximized_browser(self):
+        commands = []
+
+        def set_placement(hwnd, value):
+            self.assertEqual(hwnd, 10)
+            commands.append(value._obj.showCmd)
+            return True
+
+        with (
+            patch.object(docking, "same_window", return_value=True),
+            patch.object(docking, "top_level", return_value=True),
+            patch.object(docking, "is_topmost", return_value=False),
+            patch.object(docking.api, "get_foreground", return_value=20),
+            patch.object(docking.api, "set_placement", side_effect=set_placement),
+            patch.object(docking.api, "set_position", return_value=True) as position,
+        ):
+            self.dock.restore(keep_focus=True)
+            self.dock.restore()
+            flags = docking.SWP_NOSIZE | docking.SWP_NOMOVE | docking.SWP_NOACTIVATE
+            position.assert_called_once_with(10, 20, 0, 0, 0, 0, flags)
+        self.assertEqual(commands, [docking.SW_SHOWNOACTIVATE, docking.SW_SHOWMAXIMIZED])

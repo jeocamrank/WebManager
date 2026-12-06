@@ -1,0 +1,58 @@
+import ctypes as ct
+from ctypes import wintypes as wt
+
+from . import api
+
+
+WM_NCCALCSIZE = 0x0083
+WM_NCHITTEST = 0x0084
+WM_EXITSIZEMOVE = 0x0232
+GWL_STYLE = -16
+WS_THICKFRAME = 0x00040000
+SWP_FRAMECHANGED = 0x0020
+SWP_NOACTIVATE = 0x0010
+SWP_NOZORDER = 0x0004
+SWP_NOMOVE = 0x0002
+SWP_NOSIZE = 0x0001
+get_window_dpi = api.bind(api.user32, "GetDpiForWindow", wt.UINT, wt.HWND)
+
+
+def enable_native_resize(hwnd):
+    style = api.checked_optional(api.get_style, hwnd, GWL_STYLE)
+    if not style & WS_THICKFRAME:
+        api.checked_optional(api.set_style, hwnd, GWL_STYLE, style | WS_THICKFRAME)
+        flags = SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE
+        api.checked(api.set_position(hwnd, None, 0, 0, 0, 0, flags))
+
+
+def native_frame_result(message, resizable, on_exit_size_move=None):
+    native = wt.MSG.from_address(int(message))
+    if native.message == WM_NCCALCSIZE and native.wParam:
+        # Keep the entire window as client area while Windows handles edge resizing.
+        return 0
+    if native.message == WM_NCHITTEST and resizable:
+        return resize_hit(native.hWnd, native.lParam)
+    if native.message == WM_EXITSIZEMOVE and on_exit_size_move is not None:
+        on_exit_size_move()
+    return None
+
+
+def resize_hit(hwnd, coordinates):
+    rect = wt.RECT()
+    if not api.get_window_rect(hwnd, ct.byref(rect)):
+        return None
+
+    # WM_NCHITTEST packs signed screen coordinates, including monitors left of the primary.
+    x = ct.c_short(coordinates & 0xFFFF).value
+    y = ct.c_short((coordinates >> 16) & 0xFFFF).value
+    thickness = max(4, round(5 * get_window_dpi(hwnd) / 96))
+    if not (rect.left <= x < rect.right and rect.top <= y < rect.bottom):
+        return None
+
+    left = x < rect.left + thickness
+    right = x >= rect.right - thickness
+    if y < rect.top + thickness:
+        return 13 if left else 14 if right else 12
+    if y >= rect.bottom - thickness:
+        return 16 if left else 17 if right else 15
+    return 10 if left else 11 if right else None

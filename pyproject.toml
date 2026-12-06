@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "webmanager"
+version = "0.1.0"
+description = "Quản lý tab Chrome và Cốc Cốc từ một cửa sổ Windows"
+requires-python = ">=3.12"
+dependencies = ["PySide6-Essentials>=6.8,<7"]
+
+[project.optional-dependencies]
+build = ["pyinstaller>=6,<7"]
+
+[project.gui-scripts]
+webmanager = "webmanager.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

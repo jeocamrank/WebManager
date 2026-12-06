@@ -1,0 +1,182 @@
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
+
+
+def control_icon(shape):
+    pixmap = QPixmap(32, 32)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#e7eef5"), 1.25))
+    if shape == "minimize":
+        painter.drawLine(3, 11, 13, 11)
+    elif shape == "maximize":
+        painter.drawRect(3, 3, 10, 10)
+    elif shape == "restore":
+        painter.drawRect(3, 6, 7, 7)
+        painter.drawPolyline([QPointF(6, 5), QPointF(6, 3), QPointF(13, 3), QPointF(13, 10), QPointF(11, 10)])
+    elif shape == "close":
+        painter.drawLine(4, 4, 12, 12)
+        painter.drawLine(4, 12, 12, 4)
+    elif shape == "plus":
+        painter.drawLine(3, 8, 13, 8)
+        painter.drawLine(8, 3, 8, 13)
+    painter.end()
+    return QIcon(pixmap)
+
+
+class WindowHeader(QWidget):
+    def __init__(self, window):
+        super().__init__(window)
+        self.setObjectName("windowHeader")
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.press_position = None
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(12, 6, 8, 6)
+        self.row.setSpacing(8)
+        self.brand = QLabel("WebManager")
+        self.brand.setObjectName("brand")
+        self.brand.setAccessibleName("WebManager")
+        self.brand.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        self.brand.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.row.addWidget(self.brand)
+
+        self.minimize = self.window_button("Thu nhỏ", "minimize", window.showMinimized)
+        self.maximize = self.window_button("Phóng to", "maximize", self.toggle_maximized)
+        self.exit = self.window_button("Thoát WebManager", "close", window.close)
+        self.exit.setObjectName("exitButton")
+        window.installEventFilter(self)
+
+    def window_button(self, name, icon, callback):
+        button = QToolButton(self)
+        button.setProperty("chromeControl", True)
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        button.setAccessibleName(name)
+        button.setToolTip(name)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setIcon(control_icon(icon))
+        button.setIconSize(QSize(16, 16))
+        button.setFixedSize(32, 32)
+        button.clicked.connect(callback)
+        return button
+
+    def add_window_controls(self):
+        self.row.addSpacing(4)
+        self.row.addWidget(self.minimize)
+        self.row.addWidget(self.maximize)
+        self.row.addWidget(self.exit)
+
+    def toggle_maximized(self):
+        window = self.window()
+        if window.isMaximized():
+            window.showNormal()
+        else:
+            window.showMaximized()
+
+    def resizeEvent(self, event):
+        label = "WM" if event.size().width() < 640 else "WebManager"
+        if label != self.brand.text():
+            self.brand.setText(label)
+        super().resizeEvent(event)
+
+    def eventFilter(self, watched, event):
+        if watched is self.window() and event.type() == QEvent.Type.WindowStateChange:
+            maximized = watched.isMaximized()
+            label = "Khôi phục kích thước" if maximized else "Phóng to"
+            self.maximize.setIcon(control_icon("restore" if maximized else "maximize"))
+            self.maximize.setAccessibleName(label)
+            self.maximize.setToolTip(label)
+        return super().eventFilter(watched, event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.press_position = event.globalPosition()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.press_position is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            distance = (event.globalPosition() - self.press_position).manhattanLength()
+            if distance >= QApplication.startDragDistance():
+                self.press_position = None
+                if self.window().windowHandle().startSystemMove():
+                    event.accept()
+                    return
+        super().mouseMoveEvent(event)
+
+    def reset_drag(self):
+        self.press_position = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def mouseReleaseEvent(self, event):
+        self.reset_drag()
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.reset_drag()
+            self.toggle_maximized()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
+
+class DockResizeGrip(QWidget):
+    thickness = 5
+
+    def __init__(self, window):
+        flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                 | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint)
+        super().__init__(window, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setMouseTracking(True)
+
+    def resizeEvent(self, event):
+        width, height = self.width(), self.height()
+        edge = self.thickness
+        sides = QRegion(0, 0, edge, height) | QRegion(width - edge, 0, edge, height)
+        self.setMask(sides | QRegion(0, height - edge, width, edge))
+        super().resizeEvent(event)
+
+    def paintEvent(self, event):
+        # A nonzero alpha keeps the resize edges hit-testable on Windows.
+        with QPainter(self) as painter:
+            painter.setClipRegion(self.mask())
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
+
+    def edges_at(self, point):
+        edges = Qt.Edge(0)
+        if point.x() < self.thickness:
+            edges |= Qt.Edge.LeftEdge
+        elif point.x() >= self.width() - self.thickness:
+            edges |= Qt.Edge.RightEdge
+        if point.y() < self.thickness:
+            edges |= Qt.Edge.TopEdge
+        elif point.y() >= self.height() - self.thickness:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def mouseMoveEvent(self, event):
+        edges = self.edges_at(event.position().toPoint())
+        if edges in (Qt.Edge.LeftEdge, Qt.Edge.RightEdge):
+            cursor = Qt.CursorShape.SizeHorCursor
+        elif edges in (Qt.Edge.TopEdge, Qt.Edge.BottomEdge):
+            cursor = Qt.CursorShape.SizeVerCursor
+        elif edges in (Qt.Edge.TopEdge | Qt.Edge.LeftEdge, Qt.Edge.BottomEdge | Qt.Edge.RightEdge):
+            cursor = Qt.CursorShape.SizeFDiagCursor
+        else:
+            cursor = Qt.CursorShape.SizeBDiagCursor
+        self.setCursor(cursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            edges = self.edges_at(event.position().toPoint())
+            if self.parentWidget().windowHandle().startSystemResize(edges):
+                event.accept()
+                return
+        super().mousePressEvent(event)
