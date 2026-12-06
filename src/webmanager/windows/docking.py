@@ -94,12 +94,13 @@ class DockedWindow:
         foreground = active_hwnd
         if foreground and foreground not in (self.host, hwnd):
             foreground = api.get_ancestor(foreground, GA_ROOTOWNER)
+        foreground_window = foreground
         switching = (
             self.reveal_pending and self.outgoing_window is not None
             and foreground == self.outgoing_window.hwnd and same_window(self.outgoing_window)
         )
         if switching:
-            # Restoring the outgoing browser can leave it foreground, even while minimized.
+            # The outgoing browser may retain foreground during the handoff.
             foreground = self.host
         if foreground not in (self.host, hwnd) or api.is_minimized(self.host):
             return False
@@ -179,7 +180,7 @@ class DockedWindow:
         if foreground == self.host:
             point = wt.POINT(origin.x + area.right // 2, origin.y + area.bottom // 2)
             covering = api.get_ancestor(api.window_from_point(point), GA_ROOT)
-            if covering == self.host:
+            if covering == self.host or (switching and covering == foreground_window):
                 if self.focus_pending and (switching or active_hwnd == self.host) and api.get_foreground() == active_hwnd:
                     api.foreground(hwnd)
                 return False
@@ -196,14 +197,14 @@ class DockedWindow:
             flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
             api.checked(api.set_position(grip, predecessor, 0, 0, 0, 0, flags))
 
-    def restore(self, *, keep_focus=False):
+    def park(self):
+        hwnd = self.window.hwnd
+        if same_window(self.window) and top_level(hwnd) and not is_topmost(hwnd):
+            # Resizing a background Chromium window can scroll viewport-sized pages.
+            flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            api.checked(api.set_position(hwnd, self.host, 0, 0, 0, 0, flags))
+
+    def restore(self):
         hwnd = self.window.hwnd
         if same_window(self.window) and top_level(hwnd):
-            placement = self.placement
-            if keep_focus and placement.showCmd == SW_SHOWMAXIMIZED:
-                # Re-maximizing on a tab switch would activate the outgoing browser.
-                placement = api.WindowPlacement.from_buffer_copy(placement)
-                placement.showCmd = SW_SHOWNOACTIVATE
-            api.checked(api.set_placement(hwnd, ct.byref(placement)))
-            if keep_focus and api.get_foreground() == self.host and not is_topmost(hwnd):
-                api.checked(api.set_position(hwnd, self.host, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+            api.checked(api.set_placement(hwnd, ct.byref(self.placement)))

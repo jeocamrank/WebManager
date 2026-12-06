@@ -216,24 +216,21 @@ class WindowDockingTests(unittest.TestCase):
                 self.assertFalse(self.dock.reveal_pending)
                 self.assertIsNone(self.dock.outgoing_window)
 
-    def test_switch_restores_bounds_without_activating_maximized_browser(self):
-        commands = []
-
-        def set_placement(hwnd, value):
-            self.assertEqual(hwnd, 10)
-            commands.append(value._obj.showCmd)
-            return True
-
+    def test_tab_switch_changes_only_z_order_and_removal_restores_original_placement(self):
         with (
             patch.object(docking, "same_window", return_value=True),
             patch.object(docking, "top_level", return_value=True),
             patch.object(docking, "is_topmost", return_value=False),
-            patch.object(docking.api, "get_foreground", return_value=20),
-            patch.object(docking.api, "set_placement", side_effect=set_placement),
+            patch.object(docking.api, "set_placement", return_value=True) as restore_placement,
+            patch.object(docking.api, "show") as show,
             patch.object(docking.api, "set_position", return_value=True) as position,
         ):
-            self.dock.restore(keep_focus=True)
-            self.dock.restore()
-            flags = docking.SWP_NOSIZE | docking.SWP_NOMOVE | docking.SWP_NOACTIVATE
+            self.dock.park()
+            flags = docking.SWP_NOSIZE | docking.SWP_NOMOVE | docking.SWP_NOACTIVATE | docking.SWP_NOOWNERZORDER
             position.assert_called_once_with(10, 20, 0, 0, 0, 0, flags)
-        self.assertEqual(commands, [docking.SW_SHOWNOACTIVATE, docking.SW_SHOWMAXIMIZED])
+            restore_placement.assert_not_called()
+            show.assert_not_called()
+
+            self.dock.restore()
+            self.assertEqual(restore_placement.call_args.args[0], 10)
+            self.assertEqual(restore_placement.call_args.args[1]._obj.showCmd, docking.SW_SHOWMAXIMIZED)

@@ -237,6 +237,8 @@ class MainWindow(QMainWindow):
         self.dock_timer.timeout.connect(self.sync_dock)
         self.dock_geometry_timer = QTimer(self, singleShot=True)
         self.dock_geometry_timer.timeout.connect(self.sync_dock)
+        self.dock_prompt_timer = QTimer(self, interval=450, singleShot=True)
+        self.dock_prompt_timer.timeout.connect(self.show_dock_prompt)
         self.settings.restore_window(self)
         add_button.setFocus()
         enable_native_resize(int(self.winId()))
@@ -347,6 +349,8 @@ class MainWindow(QMainWindow):
                     pane.detach()
                 LOG.warning("Could not embed browser window: %s", error)
                 self.notice(f"Không ghép được cửa sổ. {error}")
+        elif self.dock_windows:
+            pane.container.hide()
         else:
             pane.detach()
         return pane
@@ -529,6 +533,8 @@ class MainWindow(QMainWindow):
             if not self.bridge.activate(session, tab_id, focus=focus_browser, window_id=tab.window_id):
                 self.notice("Hồ sơ đã ngắt kết nối. Hãy tải lại tiện ích WebManager.")
                 return
+        if self.dock_windows:
+            pane.external.hide()
         self.stack.setCurrentWidget(pane)
         pane.resize_browser()
         if self.dock_windows:
@@ -537,38 +543,59 @@ class MainWindow(QMainWindow):
             bring_forward(pane.window)
 
     def dock_pane(self, pane, *, request_focus=False):
+        self.dock_prompt_timer.stop()
+        pane.external.hide()
         outgoing = None
         try:
-            if self.docked and self.docked is not pane.dock:
-                self.docked.restore(keep_focus=True)
-                outgoing = self.docked.window
-                self.docked = None
-                self.dock_timer.stop()
             if not pane.dock:
                 pane.dock = DockedWindow.capture(pane.window, int(self.winId()), int(pane.winId()))
+            if self.docked and self.docked is not pane.dock:
+                self.docked.park()
+                outgoing = self.docked.window
             self.docked = pane.dock
             if outgoing:
                 self.docked.outgoing_window = outgoing
         except (OSError, ValueError) as error:
             self.dock_resize_grip.hide()
+            pane.external.show()
             self.notice(f"Chưa đặt được cửa sổ vào vùng nội dung. {error}")
             return
 
         self.docked.focus_pending = request_focus
         self.dock_timer.start()
-        if not self.sync_dock(reveal=True) and request_focus:
-            self.activateWindow()
+        if not self.sync_dock(reveal=True):
+            if request_focus and not outgoing:
+                self.activateWindow()
             self.schedule_dock_sync()
 
     def sync_dock(self, *, reveal=False):
         pane = self.stack.currentWidget()
         if self.docked and isinstance(pane, BrowserPane) and self.docked.window == pane.window:
             try:
-                return self.align_dock(reveal=reveal)
+                if self.align_dock(reveal=reveal):
+                    self.dock_prompt_timer.stop()
+                    pane.external.hide()
+                    return True
             except OSError:
                 self.dock_resize_grip.hide()
                 LOG.debug("Browser dock sync failed", exc_info=True)
+            if (
+                (reveal or self.isActiveWindow())
+                and not pane.external.isVisible()
+                and not self.dock_prompt_timer.isActive()
+            ):
+                self.dock_prompt_timer.start()
         return False
+
+    def show_dock_prompt(self):
+        pane = self.stack.currentWidget()
+        if (
+            self.docked
+            and isinstance(pane, BrowserPane)
+            and self.docked.window == pane.window
+            and not self.isMinimized()
+        ):
+            pane.external.show()
 
     def align_dock(self, *, reveal=False):
         aligned = self.docked.sync(reveal=reveal)
@@ -588,6 +615,7 @@ class MainWindow(QMainWindow):
             self.dock_resize_grip.hide()
             self.docked = None
             self.dock_timer.stop()
+            self.dock_prompt_timer.stop()
         pane.dock = None
 
     def update_entry(self, index, entry):
