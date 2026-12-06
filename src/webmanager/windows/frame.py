@@ -7,6 +7,7 @@ from . import api
 WM_NCCALCSIZE = 0x0083
 WM_NCHITTEST = 0x0084
 WM_NCLBUTTONDOWN = 0x00A1
+WM_LBUTTONDOWN = 0x0201
 WM_EXITSIZEMOVE = 0x0232
 GWL_STYLE = -16
 WS_THICKFRAME = 0x00040000
@@ -16,7 +17,6 @@ SWP_NOZORDER = 0x0004
 SWP_NOMOVE = 0x0002
 SWP_NOSIZE = 0x0001
 get_window_dpi = api.bind(api.user32, "GetDpiForWindow", wt.UINT, wt.HWND)
-get_cursor_pos = api.bind(api.user32, "GetCursorPos", wt.BOOL, ct.POINTER(wt.POINT))
 release_capture = api.bind(api.user32, "ReleaseCapture", wt.BOOL)
 post_message = api.bind(api.user32, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 
@@ -41,12 +41,15 @@ def native_frame_result(message, resizable, on_exit_size_move=None):
     return None
 
 
-def start_native_resize(hwnd):
-    # The grip is a separate window. Anchor the host's native resize at the real screen point.
-    cursor = wt.POINT()
-    if not get_cursor_pos(ct.byref(cursor)):
+def start_native_resize(hwnd, message):
+    native = wt.MSG.from_address(int(message))
+    if native.message != WM_LBUTTONDOWN:
         return False
-    coordinates = (cursor.x & 0xFFFF) | ((cursor.y & 0xFFFF) << 16)
+    # Keep the press coordinates even if the cursor has already moved outside the grip.
+    point = wt.POINT(ct.c_short(native.lParam & 0xFFFF).value, ct.c_short(native.lParam >> 16).value)
+    if not api.client_to_screen(native.hWnd, ct.byref(point)):
+        return False
+    coordinates = (point.x & 0xFFFF) | ((point.y & 0xFFFF) << 16)
     hit = resize_hit(hwnd, coordinates)
     if hit is None:
         return False

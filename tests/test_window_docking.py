@@ -249,9 +249,13 @@ class WindowDockingTests(unittest.TestCase):
             position.assert_called_once_with(grip, docking.HWND_TOPMOST, 0, 0, 0, 0, flags)
 
     def test_grip_starts_the_hosts_native_resize_at_the_cursor_on_a_left_monitor(self):
+        import ctypes as ct
+        from ctypes import wintypes as wt
+
         from webmanager.windows import frame
 
-        def cursor_position(output):
+        def map_grip(hwnd, output):
+            self.assertEqual((hwnd, output._obj.x, output._obj.y), (40, 1354, 435))
             output._obj.x, output._obj.y = -422, 500
             return True
 
@@ -261,12 +265,13 @@ class WindowDockingTests(unittest.TestCase):
             return True
 
         with (
-            patch.object(frame, "get_cursor_pos", side_effect=cursor_position),
+            patch.object(frame.api, "client_to_screen", side_effect=map_grip),
             patch.object(frame.api, "get_window_rect", side_effect=host_bounds),
             patch.object(frame, "get_window_dpi", return_value=120),
             patch.object(frame, "release_capture") as release,
             patch.object(frame, "post_message", return_value=True) as post,
         ):
-            self.assertTrue(frame.start_native_resize(20))
+            message = wt.MSG(hWnd=40, message=frame.WM_LBUTTONDOWN, lParam=1354 | (435 << 16))
+            self.assertTrue(frame.start_native_resize(20, ct.addressof(message)))
             release.assert_called_once()
             post.assert_called_once_with(20, frame.WM_NCLBUTTONDOWN, 11, (-422 & 0xFFFF) | (500 << 16))
