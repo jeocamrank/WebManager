@@ -2,7 +2,7 @@ import subprocess
 import sys
 import unittest
 from textwrap import dedent
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 if sys.platform == "win32":
     from webmanager.windows import docking
@@ -26,6 +26,29 @@ class WindowDockingTests(unittest.TestCase):
             self.dock.sync(reveal=True)
             position.assert_not_called()
             show.assert_not_called()
+
+    def test_blank_header_click_recovers_if_windows_has_already_raised_the_host(self):
+        from webmanager.ui import main_window
+
+        window = Mock(docked=self.dock, native_size_move=False)
+        window.isMinimized.return_value = False
+        window.add_menu.isVisible.return_value = False
+        window.add_button.rect().contains.return_value = False
+        window.header.rect().contains.return_value = True
+        window.header.childAt.return_value = None
+        window.stack.rect().contains.return_value = False
+        window.finish_edge_click.side_effect = lambda dock: main_window.MainWindow.finish_edge_click(window, dock)
+
+        with (
+            patch.object(main_window, "QCursor"),
+            patch.object(main_window, "QTimer") as timer,
+            patch.object(main_window, "get_foreground", side_effect=(self.dock.host, 40)),
+        ):
+            self.assertEqual(main_window.MainWindow.prepare_header_click(window), main_window.MA_NOACTIVATE)
+            after_click = timer.singleShot.call_args.args[2]
+            after_click()
+            after_click()
+            window.resume_dock.assert_called_once()
 
     def test_maximizing_and_restoring_webmanager_reveal_the_docked_browser(self):
         # The bridge tests already initialize a non-GUI QCoreApplication.
