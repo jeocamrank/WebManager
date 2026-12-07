@@ -2,8 +2,8 @@ import logging
 from dataclasses import replace
 from html import escape
 
-from PySide6.QtCore import QEvent, QFileInfo, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QFileInfo, QPoint, QRect, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QCursor, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDockWidget, QFileIconProvider, QHBoxLayout, QInputDialog, QLabel, QListWidgetItem, QMainWindow,
     QMenu, QPushButton, QSizePolicy, QStackedWidget, QTabBar, QToolButton, QVBoxLayout, QWidget,
@@ -12,10 +12,11 @@ from PySide6.QtWidgets import (
 from ..bridge.protocol import ProtocolError, http_url
 from ..bridge.server import BrowserBridge
 from ..settings import Settings
+from ..windows.api import dwm_flush, window_animations_enabled
 from ..windows.discovery import BROWSER_NAMES, bring_forward, browser_window_hint, list_windows, same_window, window_title
 from ..windows.docking import DockedWindow
 from ..windows.embedding import Attachment, descendant_click_target
-from ..windows.frame import enable_native_resize, native_frame_result
+from ..windows.frame import enable_native_frame, native_frame_result
 from ..workspace import Entry, Workspace
 from .idle_scene import IdleScene
 from .tab_drag import BrowserPickerList, SharedTabBar, usable_drop
@@ -63,6 +64,11 @@ class BrowserPane(QWidget):
         self.window = window
         self.attachment = None
         self.dock = None
+        self.minimize_preview = QLabel(self)
+        self.minimize_preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.minimize_preview.hide()
+        self.minimize_preview_timer = QTimer(self, interval=400, singleShot=True)
+        self.minimize_preview_timer.timeout.connect(self.clear_minimize_preview)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.container = QWidget()
@@ -98,6 +104,20 @@ class BrowserPane(QWidget):
         except (OSError, ValueError):
             self.detach()
             raise
+
+    def show_minimize_preview(self, pixmap):
+        preview = self.minimize_preview
+        preview.setGeometry(self.rect())
+        preview.setPixmap(pixmap)
+        preview.show()
+        preview.raise_()
+        preview.repaint()
+        self.minimize_preview_timer.start()
+
+    def clear_minimize_preview(self):
+        self.minimize_preview_timer.stop()
+        self.minimize_preview.hide()
+        self.minimize_preview.clear()
 
     def detach(self):
         if self.attachment:
@@ -242,13 +262,14 @@ class MainWindow(QMainWindow):
         self.dock_prompt_timer.timeout.connect(self.show_dock_prompt)
         self.settings.restore_window(self)
         add_button.setFocus()
-        enable_native_resize(int(self.winId()))
+        enable_native_frame(int(self.winId()))
 
     def nativeEvent(self, event_type, message):
         if event_type == b"windows_generic_MSG":
             resizable = not (self.isMaximized() or self.isFullScreen())
             result = native_frame_result(
-                message, resizable, on_enter_size_move=self.on_enter_size_move, on_exit_size_move=self.on_exit_size_move
+                message, resizable, on_enter_size_move=self.on_enter_size_move, on_exit_size_move=self.on_exit_size_move,
+                on_mouse_activate=self.prepare_minimize_click, on_minimize=self.begin_minimize,
             )
             if result is not None:
                 return True, result
@@ -258,6 +279,43 @@ class MainWindow(QMainWindow):
                     # Let the browser finish handling the click before moving keyboard focus.
                     QTimer.singleShot(0, pane, pane.attachment.focus)
         return super().nativeEvent(event_type, message)
+
+    def prepare_minimize_click(self):
+        # Activating the Qt header can put it above the browser before the button emits clicked.
+        button = self.header.minimize
+        if button.rect().contains(button.mapFromGlobal(QCursor.pos())):
+            self.prepare_minimize()
+
+    def begin_minimize(self):
+        self.prepare_minimize()
+        pane = self.stack.currentWidget()
+        if isinstance(pane, BrowserPane) and pane.dock is self.docked and pane.minimize_preview.isVisible():
+            try:
+                self.docked.park()
+            except OSError:
+                LOG.debug("Browser could not be moved behind its minimize preview", exc_info=True)
+            dwm_flush()
+
+    def prepare_minimize(self):
+        pane = self.stack.currentWidget()
+        if (
+            self.docked is None
+            or not isinstance(pane, BrowserPane)
+            or pane.dock is not self.docked
+            or pane.minimize_preview.isVisible()
+            or not window_animations_enabled()
+            or not self.docked.fills_visible_pane()
+        ):
+            return
+        screen = pane.screen()
+        area = QRect(pane.mapToGlobal(QPoint()), pane.size())
+        if not screen or not screen.geometry().contains(area):
+            return
+        offset = area.topLeft() - screen.geometry().topLeft()
+        pixmap = screen.grabWindow(0, offset.x(), offset.y(), area.width(), area.height())
+        if pixmap.isNull():
+            return
+        pane.show_minimize_preview(pixmap)
 
     def notice(self, message):
         self.statusBar().showMessage(message, 7000)
@@ -309,6 +367,7 @@ class MainWindow(QMainWindow):
             pane = self.stack.currentWidget()
             if isinstance(pane, BrowserPane):
                 pane.external.hide()
+                pane.clear_minimize_preview()
             self.schedule_dock_sync()
 
     def schedule_dock_sync(self):

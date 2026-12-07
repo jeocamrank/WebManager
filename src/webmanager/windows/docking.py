@@ -231,6 +231,21 @@ class DockedWindow:
             flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
             api.checked(api.set_position(hwnd, self.host, 0, 0, 0, 0, flags))
 
+    def fills_visible_pane(self):
+        if not same_window(self.window):
+            return False
+        rect = wt.RECT()
+        if not api.get_window_rect(self.pane, ct.byref(rect)):
+            return False
+        width, height = rect.right - rect.left, rect.bottom - rect.top
+        if width <= 0 or height <= 0:
+            return False
+        for x, y in ((0.25, 0.25), (0.75, 0.25), (0.5, 0.5), (0.25, 0.75), (0.75, 0.75)):
+            point = wt.POINT(rect.left + round(width * x), rect.top + round(height * y))
+            if api.get_ancestor(api.window_from_point(point), GA_ROOT) != self.window.hwnd:
+                return False
+        return True
+
     def restore(self):
         hwnd = self.window.hwnd
         if same_window(self.window) and top_level(hwnd):

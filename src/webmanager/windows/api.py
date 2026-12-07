@@ -38,6 +38,10 @@ class MonitorInfo(ct.Structure):
     ]
 
 
+class AnimationInfo(ct.Structure):
+    _fields_ = [("size", wt.UINT), ("minimize", ct.c_int)]
+
+
 class ProcessEntry(ct.Structure):
     _fields_ = [
         ("size", wt.DWORD), ("usage", wt.DWORD), ("pid", wt.DWORD),
@@ -80,7 +84,9 @@ set_placement = bind(user32, "SetWindowPlacement", wt.BOOL, wt.HWND, ct.POINTER(
 get_client_rect = bind(user32, "GetClientRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
 get_window_rect = bind(user32, "GetWindowRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
 get_dwm_window_attribute = bind(dwmapi, "DwmGetWindowAttribute", wt.LONG, wt.HWND, wt.DWORD, ct.c_void_p, wt.DWORD)
+dwm_flush = bind(dwmapi, "DwmFlush", wt.LONG)
 monitor_from_window = bind(user32, "MonitorFromWindow", wt.HANDLE, wt.HWND, wt.DWORD)
+monitor_from_rect = bind(user32, "MonitorFromRect", wt.HANDLE, ct.POINTER(wt.RECT), wt.DWORD)
 get_monitor_info = bind(user32, "GetMonitorInfoW", wt.BOOL, wt.HANDLE, ct.POINTER(MonitorInfo))
 set_position = bind(user32, "SetWindowPos", wt.BOOL, wt.HWND, wt.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, wt.UINT)
 show_async = bind(user32, "ShowWindowAsync", wt.BOOL, wt.HWND, ct.c_int)
@@ -93,6 +99,12 @@ def client_animations_enabled():
     enabled = wt.BOOL()
     spi_get_client_area_animation = 0x1042
     return bool(system_parameters(spi_get_client_area_animation, 0, ct.byref(enabled), 0) and enabled.value)
+
+
+def window_animations_enabled():
+    animation = AnimationInfo(ct.sizeof(AnimationInfo))
+    spi_get_animation = 0x0048
+    return bool(system_parameters(spi_get_animation, animation.size, ct.byref(animation), 0) and animation.minimize)
 
 
 def checked(result):
