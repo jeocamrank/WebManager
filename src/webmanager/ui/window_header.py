@@ -71,7 +71,6 @@ class WindowHeader(QWidget):
     def __init__(self, window):
         super().__init__(window)
         self.setObjectName("windowHeader")
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.press_position = None
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(12, 6, 8, 6)
@@ -94,7 +93,6 @@ class WindowHeader(QWidget):
         button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         button.setAccessibleName(name)
         button.setToolTip(name)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setIcon(control_icon(icon))
         button.setIconSize(QSize(16, 16))
         button.setFixedSize(32, 32)
@@ -131,7 +129,6 @@ class WindowHeader(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.press_position = event.globalPosition()
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
         else:
             super().mousePressEvent(event)
@@ -141,14 +138,16 @@ class WindowHeader(QWidget):
             distance = (event.globalPosition() - self.press_position).manhattanLength()
             if distance >= QApplication.startDragDistance():
                 self.press_position = None
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
                 if self.window().windowHandle().startSystemMove():
                     event.accept()
                     return
+                self.reset_drag()
         super().mouseMoveEvent(event)
 
     def reset_drag(self):
         self.press_position = None
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.unsetCursor()
 
     def mouseReleaseEvent(self, event):
         self.reset_drag()
