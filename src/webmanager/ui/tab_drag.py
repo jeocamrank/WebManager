@@ -56,20 +56,7 @@ class SharedTabBar(QTabBar):
             if not self.dragged and distance >= QApplication.startDragDistance():
                 self.dragged = True
                 self.setCursor(Qt.CursorShape.ClosedHandCursor)
-        else:
-            self.update_pointer(event.position().toPoint())
         super().mouseMoveEvent(event)
-
-    def enterEvent(self, event):
-        if self.press_position is None:
-            self.update_pointer(event.position().toPoint())
-        super().enterEvent(event)
-
-    def update_pointer(self, point):
-        if self.tabAt(point) >= 0:
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
-        else:
-            self.unsetCursor()
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton or self.press_position is None:
@@ -77,10 +64,9 @@ class SharedTabBar(QTabBar):
             return
         super().mouseReleaseEvent(event)
         self.press_position = None
-        point = event.position().toPoint()
-        self.update_pointer(point)
+        self.unsetCursor()
         index = self.currentIndex()
-        clicked = not self.dragged and self.tabAt(point) == index
+        clicked = not self.dragged and self.tabAt(event.position().toPoint()) == index
         self.activation_requested.emit(index, clicked)
 
     def event(self, event):
@@ -103,7 +89,6 @@ class SharedTabBar(QTabBar):
         close.setAccessibleName("Bỏ mục khỏi thanh chung")
         close.setToolTip(close.accessibleName())
         close.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.setIcon(control_icon("close"))
         close.setIconSize(QSize(13, 13))
         close.setFixedSize(21, 21)

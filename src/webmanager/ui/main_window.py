@@ -195,7 +195,6 @@ class MainWindow(QMainWindow):
         add_button.setIconSize(QSize(16, 16))
         add_button.setFixedSize(32, 32)
         add_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        add_button.setCursor(Qt.CursorShape.PointingHandCursor)
         add_button.setAccessibleName("Thêm trình duyệt")
         add_button.setToolTip(add_button.accessibleName())
         self.add_menu = QMenu(add_button)
