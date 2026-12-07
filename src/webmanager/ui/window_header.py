@@ -2,7 +2,7 @@ from PySide6.QtCore import QEvent, QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QToolButton, QWidget
 
-from ..windows.frame import start_native_resize
+from ..windows.frame import start_native_minimize, start_native_resize
 
 
 def control_icon(shape):
@@ -82,7 +82,7 @@ class WindowHeader(QWidget):
         self.brand.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.row.addWidget(self.brand)
 
-        self.minimize = self.window_button("Thu nhỏ", "minimize", window.showMinimized)
+        self.minimize = self.window_button("Thu nhỏ", "minimize", self.minimize_window)
         self.maximize = self.window_button("Phóng to", "maximize", self.toggle_maximized)
         self.exit = self.window_button("Thoát WebManager", "close", window.close)
         self.exit.setObjectName("exitButton")
@@ -106,6 +106,11 @@ class WindowHeader(QWidget):
         self.row.addWidget(self.minimize)
         self.row.addWidget(self.maximize)
         self.row.addWidget(self.exit)
+
+    def minimize_window(self):
+        window = self.window()
+        if not start_native_minimize(int(window.winId())):
+            window.showMinimized()
 
     def toggle_maximized(self):
         window = self.window()

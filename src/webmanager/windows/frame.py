@@ -4,13 +4,18 @@ from ctypes import wintypes as wt
 from . import api
 
 
+WM_MOUSEACTIVATE = 0x0021
 WM_NCCALCSIZE = 0x0083
 WM_NCHITTEST = 0x0084
 WM_NCLBUTTONDOWN = 0x00A1
+WM_SYSCOMMAND = 0x0112
 WM_LBUTTONDOWN = 0x0201
 WM_ENTERSIZEMOVE = 0x0231
 WM_EXITSIZEMOVE = 0x0232
+SC_MINIMIZE = 0xF020
 GWL_STYLE = -16
+MONITOR_DEFAULTTONEAREST = 2
+WS_CAPTION = 0x00C00000
 WS_THICKFRAME = 0x00040000
 SWP_FRAMECHANGED = 0x0020
 SWP_NOACTIVATE = 0x0010
@@ -22,18 +27,24 @@ release_capture = api.bind(api.user32, "ReleaseCapture", wt.BOOL)
 post_message = api.bind(api.user32, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 
 
-def enable_native_resize(hwnd):
+def enable_native_frame(hwnd):
     style = api.checked_optional(api.get_style, hwnd, GWL_STYLE)
-    if not style & WS_THICKFRAME:
-        api.checked_optional(api.set_style, hwnd, GWL_STYLE, style | WS_THICKFRAME)
+    # The caption style enables the shell transition. WM_NCCALCSIZE keeps the Qt header visible.
+    frame_style = WS_CAPTION | WS_THICKFRAME
+    if (style & frame_style) != frame_style:
+        api.checked_optional(api.set_style, hwnd, GWL_STYLE, style | frame_style)
         flags = SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE
         api.checked(api.set_position(hwnd, None, 0, 0, 0, 0, flags))
 
 
-def native_frame_result(message, resizable, *, on_enter_size_move=None, on_exit_size_move=None):
+def native_frame_result(
+    message, resizable, *, on_enter_size_move=None, on_exit_size_move=None, on_mouse_activate=None, on_minimize=None
+):
     native = wt.MSG.from_address(int(message))
     if native.message == WM_NCCALCSIZE and native.wParam:
-        # Keep the entire window as client area while Windows handles edge resizing.
+        if native.lParam and api.is_maximized(native.hWnd):
+            fit_maximized_client(wt.RECT.from_address(native.lParam))
+        # Use the Qt header while Windows keeps the native window frame behavior.
         return 0
     if native.message == WM_NCHITTEST and resizable:
         return resize_hit(native.hWnd, native.lParam)
@@ -41,7 +52,28 @@ def native_frame_result(message, resizable, *, on_enter_size_move=None, on_exit_
         on_enter_size_move()
     if native.message == WM_EXITSIZEMOVE and on_exit_size_move is not None:
         on_exit_size_move()
+    if native.message == WM_MOUSEACTIVATE and (native.lParam >> 16) & 0xFFFF == WM_LBUTTONDOWN:
+        if on_mouse_activate is not None:
+            on_mouse_activate()
+    if native.message == WM_SYSCOMMAND and native.wParam & 0xFFF0 == SC_MINIMIZE and on_minimize is not None:
+        on_minimize()
     return None
+
+
+def start_native_minimize(hwnd):
+    return bool(post_message(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0))
+
+
+def fit_maximized_client(rect):
+    # The first NCCALCSIZE rectangle includes the maximized window's invisible resize border.
+    monitor = api.monitor_from_rect(ct.byref(rect), MONITOR_DEFAULTTONEAREST)
+    info = api.MonitorInfo(size=ct.sizeof(api.MonitorInfo))
+    if monitor and api.get_monitor_info(monitor, ct.byref(info)):
+        work = info.work
+        rect.left = max(rect.left, work.left)
+        rect.top = max(rect.top, work.top)
+        rect.right = min(rect.right, work.right)
+        rect.bottom = min(rect.bottom, work.bottom)
 
 
 def start_native_resize(hwnd, message):
