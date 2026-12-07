@@ -1,5 +1,6 @@
 import logging
 from dataclasses import replace
+from functools import partial
 from html import escape
 from time import monotonic
 
@@ -14,7 +15,7 @@ from ..bridge.protocol import ProtocolError, http_url
 from ..bridge.server import BrowserBridge
 from ..settings import Settings
 from ..windows.api import dwm_flush, get_foreground, window_animations_enabled
-from ..windows.browser_launch import BrowserLaunch, installed_browsers
+from ..windows.browser_launch import BrowserLaunch, chrome_profiles, installed_browsers
 from ..windows.discovery import BROWSER_NAMES, bring_forward, browser_window_hint, list_windows, same_window, window_title
 from ..windows.docking import DockedWindow
 from ..windows.embedding import Attachment, descendant_click_target
@@ -198,6 +199,7 @@ class MainWindow(QMainWindow):
         add_button.setAccessibleName("Thêm trình duyệt")
         add_button.setToolTip(add_button.accessibleName())
         self.add_menu = QMenu(add_button)
+        self.chrome_menu = QMenu("Chrome", self.add_menu)
         self.add_menu.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         self.add_menu.aboutToShow.connect(self.prepare_browser_menu)
         self.add_menu.aboutToHide.connect(lambda: QTimer.singleShot(0, self, self.resume_dock))
@@ -397,23 +399,30 @@ class MainWindow(QMainWindow):
         if self.docked:
             self.docked.focus_pending = False
         self.add_menu.clear()
+        self.chrome_menu.clear()
         browsers = installed_browsers()
         for browser in browsers:
-            action = self.add_menu.addAction(
-                self.browser_icon(browser), browser.name,
-                lambda checked=False, browser=browser: self.launch_browser(browser),
-            )
+            icon = self.browser_icon(browser)
+            profiles = chrome_profiles() if browser.browser == "chrome" else []
+            if len(profiles) > 1:
+                for profile in profiles:
+                    self.chrome_menu.addAction(profile.label.replace("&", "&&"), partial(self.launch_browser, browser, profile))
+                action = self.add_menu.addMenu(self.chrome_menu)
+                action.setIcon(icon)
+            else:
+                profile = profiles[0] if profiles else None
+                action = self.add_menu.addAction(icon, browser.name, partial(self.launch_browser, browser, profile))
             action.setEnabled(browser.browser not in self.browser_launches)
         if not browsers:
             self.add_menu.addAction("Chưa tìm thấy trình duyệt đã cài").setEnabled(False)
         self.add_menu.addSeparator()
         self.add_menu.addAction("Thêm cửa sổ đang mở…", self.open_window_picker)
 
-    def launch_browser(self, browser):
+    def launch_browser(self, browser, profile=None):
         if browser.browser in self.browser_launches:
             return
         try:
-            self.browser_launches[browser.browser] = BrowserLaunch.start(browser, list_windows())
+            self.browser_launches[browser.browser] = BrowserLaunch.start(browser, list_windows(), profile)
         except OSError as error:
             self.notice(f"Không mở được {browser.name}. {error}")
             return
@@ -427,7 +436,8 @@ class MainWindow(QMainWindow):
         for browser, launch in list(self.browser_launches.items()):
             if window := launch.find_window(windows):
                 del self.browser_launches[browser]
-                if self.add_browser_window(window) and self.dock_windows:
+                profile = launch.profile.label if launch.profile else ""
+                if self.add_browser_window(window, profile=profile) and self.dock_windows:
                     QTimer.singleShot(180, self, lambda window=window: self.reveal_launched_window(window))
             elif monotonic() >= launch.deadline:
                 del self.browser_launches[browser]
@@ -468,8 +478,8 @@ class MainWindow(QMainWindow):
         self.window_picker.hide()
         self.add_browser_window(window)
 
-    def add_browser_window(self, window):
-        return self.add_entry(Entry(("window", window.hwnd), window, window.title))
+    def add_browser_window(self, window, *, profile=""):
+        return self.add_entry(Entry(("window", window.hwnd), window, window.title, profile=profile))
 
     def ensure_pane(self, window):
         pane = self.panes.get(window.hwnd)

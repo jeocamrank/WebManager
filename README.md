@@ -12,7 +12,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m webmanager
 ```
 
-Mặc định, WebManager hiển thị cửa sổ trình duyệt ngay dưới thanh tab. Bấm **+** rồi chọn một trình duyệt đã cài để mở cửa sổ mới và tự thêm vào thanh chung. Chọn **Thêm cửa sổ đang mở…** để dùng cửa sổ có sẵn. Cả hai thao tác đều dùng được ngay khi chưa cài tiện ích.
+Mặc định, WebManager hiển thị cửa sổ trình duyệt ngay dưới thanh tab. Bấm **+** rồi chọn một trình duyệt đã cài để mở cửa sổ mới và tự thêm vào thanh chung. Nếu Chrome có nhiều hồ sơ, chọn hồ sơ trong mục **Chrome** để mở cửa sổ bằng hồ sơ đó. Chọn **Thêm cửa sổ đang mở…** để dùng cửa sổ có sẵn. Các thao tác này đều dùng được ngay khi chưa cài tiện ích.
 
 Để dùng WebManager như thanh chuyển đổi giữa các cửa sổ trên desktop, chạy với `--separate`.
 
