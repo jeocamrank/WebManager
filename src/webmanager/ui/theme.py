@@ -53,7 +53,6 @@ QPushButton[primary="true"]:hover { background: #83e8da; }
 QPushButton[primary="true"]:pressed { background: #52c6b7; }
 QToolButton#addButton, QToolButton#tabClose, QToolButton[chromeControl="true"] { padding: 0; background: transparent; border-color: transparent; }
 QToolButton#addButton { border-radius: 15px; }
-QToolButton#addButton::menu-indicator { image: none; width: 0; }
 QToolButton#tabClose { min-height: 0; border-radius: 4px; }
 QToolButton#addButton:focus, QToolButton#tabClose:focus, QToolButton[chromeControl="true"]:focus { background: #344656; }
 QToolButton#addButton:hover, QToolButton#tabClose:hover, QToolButton[chromeControl="true"]:hover { background: #2b3947; }
