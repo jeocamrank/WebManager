@@ -289,14 +289,37 @@ class MainWindow(QMainWindow):
 
     def prepare_header_click(self):
         cursor = QCursor.pos()
-        if self.docked and self.add_button.rect().contains(self.add_button.mapFromGlobal(cursor)):
-            # Let the popup take focus without first raising the host over the browser.
-            self.docked.focus_pending = False
-            return MA_NOACTIVATE
+        if self.docked:
+            if self.add_button.rect().contains(self.add_button.mapFromGlobal(cursor)):
+                # Let the popup take focus without first raising the host over the browser.
+                self.docked.focus_pending = False
+                return MA_NOACTIVATE
+
+            header_point = self.header.mapFromGlobal(cursor)
+            blank_header = self.header.rect().contains(header_point) and self.header.childAt(header_point) is None
+            pane = self.stack.currentWidget()
+            content_edge = (
+                self.stack.rect().contains(self.stack.mapFromGlobal(cursor))
+                and isinstance(pane, BrowserPane) and pane.external.isHidden()
+            )
+            if blank_header or content_edge:
+                dock = self.docked
+                QTimer.singleShot(0, self, lambda: self.finish_edge_click(dock))
+                return MA_NOACTIVATE
         button = self.header.minimize
         if button.rect().contains(button.mapFromGlobal(cursor)):
             # Capture the browser before activating the header puts it behind the host.
             self.prepare_minimize()
+
+    def finish_edge_click(self, dock):
+        if self.docked is not dock or self.isMinimized() or self.native_size_move or self.add_menu.isVisible():
+            return
+        foreground = get_foreground()
+        if foreground == dock.host:
+            # Windows can already have raised the maximized host before the mouse message arrives.
+            self.resume_dock()
+        elif not foreground:
+            bring_forward(dock.window)
 
     def begin_minimize(self):
         self.prepare_minimize()
