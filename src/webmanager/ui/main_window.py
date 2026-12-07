@@ -1,6 +1,7 @@
 import logging
 from dataclasses import replace
 from html import escape
+from time import monotonic
 
 from PySide6.QtCore import QEvent, QFileInfo, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QCursor, QIcon, QKeySequence, QShortcut
@@ -12,11 +13,12 @@ from PySide6.QtWidgets import (
 from ..bridge.protocol import ProtocolError, http_url
 from ..bridge.server import BrowserBridge
 from ..settings import Settings
-from ..windows.api import dwm_flush, window_animations_enabled
+from ..windows.api import dwm_flush, get_foreground, window_animations_enabled
+from ..windows.browser_launch import BrowserLaunch, installed_browsers
 from ..windows.discovery import BROWSER_NAMES, bring_forward, browser_window_hint, list_windows, same_window, window_title
 from ..windows.docking import DockedWindow
 from ..windows.embedding import Attachment, descendant_click_target
-from ..windows.frame import enable_native_frame, native_frame_result
+from ..windows.frame import MA_NOACTIVATE, enable_native_frame, native_frame_result
 from ..workspace import Entry, Workspace
 from .idle_scene import IdleScene
 from .tab_drag import BrowserPickerList, SharedTabBar, usable_drop
@@ -150,6 +152,7 @@ class MainWindow(QMainWindow):
         self.panes: dict[int, BrowserPane] = {}
         self.links = {}
         self.browser_icons = {}
+        self.browser_launches: dict[str, BrowserLaunch] = {}
         self.icon_provider = QFileIconProvider()
         self.setWindowTitle("WebManager")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
@@ -181,24 +184,24 @@ class MainWindow(QMainWindow):
         self.tabs.link_dropped.connect(self.open_link)
         toolbar.addWidget(self.tabs)
         window_hint = (
-            "Chọn một cửa sổ Chrome hoặc Cốc Cốc để xem bên dưới thanh tab."
+            "Chọn trình duyệt để mở một cửa sổ bên dưới thanh tab."
             if self.dock_windows or self.embed_windows
-            else "Chọn một cửa sổ Chrome hoặc Cốc Cốc để mở riêng trên desktop."
+            else "Chọn trình duyệt để mở một cửa sổ trên desktop."
         )
-        add_button = QToolButton()
+        add_button = self.add_button = QToolButton()
         add_button.setObjectName("addButton")
         add_button.setIcon(control_icon("plus"))
         add_button.setIconSize(QSize(16, 16))
         add_button.setFixedSize(32, 32)
         add_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         add_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        add_button.setAccessibleName("Thêm vào thanh chung")
+        add_button.setAccessibleName("Thêm trình duyệt")
         add_button.setToolTip(add_button.accessibleName())
-        add_menu = QMenu(add_button)
-        add_menu.addAction("Mở tab mới…", lambda: self.open_in_profile())
-        add_menu.addAction("Thêm cửa sổ…", self.open_window_picker)
-        add_button.setMenu(add_menu)
-        add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.add_menu = QMenu(add_button)
+        self.add_menu.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        self.add_menu.aboutToShow.connect(self.prepare_browser_menu)
+        self.add_menu.aboutToHide.connect(lambda: QTimer.singleShot(0, self, self.resume_dock))
+        add_button.clicked.connect(self.open_browser_menu)
         toolbar.addWidget(add_button)
         toolbar.addStretch(1)
         toolbar_order = (self.tabs, add_button, self.header.minimize, self.header.maximize, self.header.exit)
@@ -211,8 +214,8 @@ class MainWindow(QMainWindow):
         self.empty_view = workspace_prompt(
             "Chưa có cửa sổ",
             window_hint,
-            "Thêm cửa sổ",
-            self.open_window_picker,
+            "Thêm trình duyệt vào thanh chung",
+            self.open_browser_menu,
             surface=IdleScene(),
         )
         self.stack.addWidget(self.empty_view)
@@ -260,6 +263,8 @@ class MainWindow(QMainWindow):
         self.dock_geometry_timer.timeout.connect(self.sync_dock)
         self.dock_prompt_timer = QTimer(self, singleShot=True)
         self.dock_prompt_timer.timeout.connect(self.show_dock_prompt)
+        self.launch_timer = QTimer(self, interval=100)
+        self.launch_timer.timeout.connect(self.collect_browser_windows)
         self.settings.restore_window(self)
         add_button.setFocus()
         enable_native_frame(int(self.winId()))
@@ -269,7 +274,7 @@ class MainWindow(QMainWindow):
             resizable = not (self.isMaximized() or self.isFullScreen())
             result = native_frame_result(
                 message, resizable, on_enter_size_move=self.on_enter_size_move, on_exit_size_move=self.on_exit_size_move,
-                on_mouse_activate=self.prepare_minimize_click, on_minimize=self.begin_minimize,
+                on_mouse_activate=self.prepare_header_click, on_minimize=self.begin_minimize,
             )
             if result is not None:
                 return True, result
@@ -280,10 +285,15 @@ class MainWindow(QMainWindow):
                     QTimer.singleShot(0, pane, pane.attachment.focus)
         return super().nativeEvent(event_type, message)
 
-    def prepare_minimize_click(self):
-        # Activating the Qt header can put it above the browser before the button emits clicked.
+    def prepare_header_click(self):
+        cursor = QCursor.pos()
+        if self.docked and self.add_button.rect().contains(self.add_button.mapFromGlobal(cursor)):
+            # Let the popup take focus without first raising the host over the browser.
+            self.docked.focus_pending = False
+            return MA_NOACTIVATE
         button = self.header.minimize
-        if button.rect().contains(button.mapFromGlobal(QCursor.pos())):
+        if button.rect().contains(button.mapFromGlobal(cursor)):
+            # Capture the browser before activating the header puts it behind the host.
             self.prepare_minimize()
 
     def begin_minimize(self):
@@ -363,6 +373,7 @@ class MainWindow(QMainWindow):
     def resume_dock(self):
         if self.docked:
             self.docked.request_reveal()
+            self.docked.focus_pending = not self.add_menu.isVisible()
             self.dock_prompt_timer.stop()
             pane = self.stack.currentWidget()
             if isinstance(pane, BrowserPane):
@@ -377,6 +388,61 @@ class MainWindow(QMainWindow):
     def step_tab(self, direction):
         if self.tabs.count():
             self.tabs.setCurrentIndex((self.tabs.currentIndex() + direction) % self.tabs.count())
+
+    def open_browser_menu(self):
+        self.add_menu.popup(self.add_button.mapToGlobal(QPoint(0, self.add_button.height())))
+
+    def prepare_browser_menu(self):
+        self.dock_prompt_timer.stop()
+        if self.docked:
+            self.docked.focus_pending = False
+        self.add_menu.clear()
+        browsers = installed_browsers()
+        for browser in browsers:
+            action = self.add_menu.addAction(
+                self.browser_icon(browser), browser.name,
+                lambda checked=False, browser=browser: self.launch_browser(browser),
+            )
+            action.setEnabled(browser.browser not in self.browser_launches)
+        if not browsers:
+            self.add_menu.addAction("Chưa tìm thấy trình duyệt đã cài").setEnabled(False)
+        self.add_menu.addSeparator()
+        self.add_menu.addAction("Thêm cửa sổ đang mở…", self.open_window_picker)
+
+    def launch_browser(self, browser):
+        if browser.browser in self.browser_launches:
+            return
+        try:
+            self.browser_launches[browser.browser] = BrowserLaunch.start(browser, list_windows())
+        except OSError as error:
+            self.notice(f"Không mở được {browser.name}. {error}")
+            return
+        self.launch_timer.start()
+
+    def collect_browser_windows(self):
+        try:
+            windows = list_windows()
+        except OSError:
+            windows = ()
+        for browser, launch in list(self.browser_launches.items()):
+            if window := launch.find_window(windows):
+                del self.browser_launches[browser]
+                if self.add_browser_window(window) and self.dock_windows:
+                    QTimer.singleShot(180, self, lambda window=window: self.reveal_launched_window(window))
+            elif monotonic() >= launch.deadline:
+                del self.browser_launches[browser]
+                self.notice(f"Chưa tìm thấy cửa sổ mới của {launch.browser.name}. Bạn có thể thử lại từ nút +.")
+        if not self.browser_launches:
+            self.launch_timer.stop()
+
+    def reveal_launched_window(self, window):
+        if (
+            self.docked and self.docked.window == window and not self.add_menu.isVisible()
+            and get_foreground() == window.hwnd and not self.docked.fills_visible_pane()
+        ):
+            # A newly opened browser may take foreground before its window reaches the pane.
+            self.activateWindow()
+            self.resume_dock()
 
     def open_window_picker(self):
         self.refresh_windows()
@@ -395,7 +461,7 @@ class MainWindow(QMainWindow):
             item.setData(Qt.ItemDataRole.UserRole, window)
             self.windows_list.addItem(item)
         if not available:
-            self.notice("Hãy mở Chrome hoặc Cốc Cốc rồi làm mới danh sách.")
+            self.notice("Chưa có cửa sổ trình duyệt. Bạn có thể mở một cửa sổ mới từ nút +.")
 
     def pick_window(self, item):
         window = item.data(Qt.ItemDataRole.UserRole)
@@ -660,6 +726,7 @@ class MainWindow(QMainWindow):
                 and not pane.external.isVisible()
                 and not self.dock_prompt_timer.isActive()
                 and not self.native_size_move
+                and not self.add_menu.isVisible()
             ):
                 self.dock_prompt_timer.start(1000 if self.docked.resume_pending else 450)
         return False

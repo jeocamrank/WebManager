@@ -12,6 +12,7 @@ WM_SYSCOMMAND = 0x0112
 WM_LBUTTONDOWN = 0x0201
 WM_ENTERSIZEMOVE = 0x0231
 WM_EXITSIZEMOVE = 0x0232
+MA_NOACTIVATE = 3
 SC_MINIMIZE = 0xF020
 GWL_STYLE = -16
 MONITOR_DEFAULTTONEAREST = 2
@@ -53,8 +54,8 @@ def native_frame_result(
     if native.message == WM_EXITSIZEMOVE and on_exit_size_move is not None:
         on_exit_size_move()
     if native.message == WM_MOUSEACTIVATE and (native.lParam >> 16) & 0xFFFF == WM_LBUTTONDOWN:
-        if on_mouse_activate is not None:
-            on_mouse_activate()
+        if on_mouse_activate is not None and on_mouse_activate() == MA_NOACTIVATE:
+            return MA_NOACTIVATE
     if native.message == WM_SYSCOMMAND and native.wParam & 0xFFF0 == SC_MINIMIZE and on_minimize is not None:
         on_minimize()
     return None

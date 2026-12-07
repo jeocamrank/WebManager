@@ -7,7 +7,25 @@ from pathlib import PureWindowsPath
 from . import api
 
 
-BROWSER_NAMES = {"chrome": "Chrome", "coccoc": "Cốc Cốc"}
+BROWSER_NAMES = {
+    "chrome": "Chrome",
+    "coccoc": "Cốc Cốc",
+    "edge": "Microsoft Edge",
+    "firefox": "Firefox",
+}
+BROWSER_EXECUTABLES = {
+    "chrome": ("google", "chrome", "application", "chrome.exe"),
+    "coccoc": ("coccoc", "browser", "application", "browser.exe"),
+    "edge": ("microsoft", "edge", "application", "msedge.exe"),
+    "firefox": ("firefox.exe",),
+}
+CHROMIUM_WINDOW = "Chrome_WidgetWin_1"
+FIREFOX_WINDOW = "MozillaWindowClass"
+
+
+def browser_for_executable(path):
+    parts = PureWindowsPath(path.lower()).parts
+    return next((browser for browser, suffix in BROWSER_EXECUTABLES.items() if parts[-len(suffix):] == suffix), None)
 
 
 @dataclass(frozen=True)
@@ -38,12 +56,8 @@ def browser_process(pid):
             return None
         if not api.get_process_times(process, ct.byref(creation), ct.byref(exit_time), ct.byref(kernel), ct.byref(user)):
             return None
-        parts = PureWindowsPath(path.value.lower()).parts
-        if parts[-4:] == ("google", "chrome", "application", "chrome.exe"):
-            browser = "chrome"
-        elif parts[-4:] == ("coccoc", "browser", "application", "browser.exe"):
-            browser = "coccoc"
-        else:
+        browser = browser_for_executable(path.value)
+        if browser is None:
             return None
         created = creation.dwHighDateTime << 32 | creation.dwLowDateTime
         return browser, created, path.value
@@ -85,12 +99,14 @@ def inspect_window(hwnd):
     class_name = ct.create_unicode_buffer(128)
     if not api.window_process(hwnd, ct.byref(pid)) or not api.window_class(hwnd, class_name, len(class_name)):
         return None
-    if class_name.value != "Chrome_WidgetWin_1":
+    if class_name.value not in (CHROMIUM_WINDOW, FIREFOX_WINDOW):
         return None
     source = browser_process(pid.value)
     if source is None:
         return None
     browser, created, executable = source
+    if class_name.value != (FIREFOX_WINDOW if browser == "firefox" else CHROMIUM_WINDOW):
+        return None
     return BrowserWindow(hwnd, pid.value, created, browser, window_title(hwnd), executable)
 
 
